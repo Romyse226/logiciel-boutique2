@@ -37,12 +37,17 @@ button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
  * donc l'affichage desktop reste inchangé (14px). `hover: none` + `pointer: coarse`
  * est la combinaison standard pour détecter un écran tactile sans souris.
  */
-@media (hover: none) and (pointer: coarse) {
-  input,
-  select,
-  textarea {
+/* 
+ * iOS Safari zoome dès qu'un champ calculé < 16px.
+ * Le sélecteur avec :not([hidden]) a une spécificité (0,1,1) 
+ * qui bat .text-sm (0,1,0) — indispensable car Tailwind applique text-sm partout.
+ * On cible uniquement le mobile via max-width pour ne pas toucher le desktop.
+ */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([hidden]),
+  select:not([hidden]),
+  textarea:not([hidden]) {
     font-size: 16px !important;
-    touch-action: manipulation;
   }
 }
 
