@@ -30,7 +30,7 @@ import {
   createStoreCategory, deleteStoreCategory,
   uploadProductImage, deleteProductImage, uploadStoreIcon, updateStore, authPortal, setAuthSession,
   getAuthenticatedEmployee, signOut as signOutSupabase, supabase, type Actor, type AuthPortalResult,
-  productImagePathFromUrl, productImagePublicUrl,
+  productImagePathFromUrl,
 } from '@/lib/supabase';
 import type { CartLine, Product, ProductCategory, ProductSaleUnit, StoreInfo, Sale, ProductInput } from '@/types';
 import { applyPwaStoreIcon, cacheStoreIcon, cachedStoreIcon, makeStoreIcon } from '@/lib/storeIcon';
@@ -902,7 +902,10 @@ export default function App() {
         id: newId,
         name: value.name,
         category_id: value.category_id,
-        image_url: imageFile ? productImagePublicUrl(imageFile, newId, photoCacheVersion) : null,
+        // La photo n'est jamais présumée ici : son URL réelle n'est connue
+        // qu'après l'envoi au stockage (voir plus bas). On rattache donc la
+        // photo au produit par une mise à jour, comme pour la modification.
+        image_url: null,
         stock_qty: value.stock_qty,
         low_stock_threshold: value.low_stock_threshold,
         price_gros: value.price_gros,
@@ -927,8 +930,10 @@ export default function App() {
         }
         return { ok: false, error: userMessage(res.error) };
       }
-      // Photo : envoyée après la création. Son échec n'annule pas le produit,
-      // mais l'utilisateur en est informé (pas de réussite trompeuse).
+      // Photo : envoyée après la création, puis rattachée au produit par une
+      // mise à jour avec l'URL RÉELLE renvoyée par le stockage. Son échec
+      // n'annule pas le produit, mais l'utilisateur en est informé (pas de
+      // réussite trompeuse).
       let photoWarning = false;
       let photoWarningDetail = '';
       if (imageFile) {
@@ -938,6 +943,17 @@ export default function App() {
           if (!url) {
             photoWarning = true;
             photoWarningDetail = 'Supabase Storage n’a pas renvoyé d’URL publique.';
+          } else {
+            const photo = await saveProduct(
+              'update',
+              { ...input, image_url: url, idempotency_key: null },
+              identity.actor,
+            );
+            if (!photo.ok) {
+              photoWarning = true;
+              photoWarningDetail = userMessage(photo.error);
+              await deleteProductImage(url);
+            }
           }
         } catch (e) {
           photoWarning = true;
