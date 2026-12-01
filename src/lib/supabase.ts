@@ -1,5 +1,6 @@
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import { getHostContext, usesPathRouting } from '@/lib/tenant';
+import { supabaseAuthStorage } from '@/lib/supabaseStorage';
 import type {
   Product, ProductCategory, Sale, StoreInfo, StockMovement,
   RegisterSaleResult, RegisterSaleInput, ArrivalResult, ProductInput, SoldStockTotals,
@@ -58,6 +59,7 @@ export interface AuthenticatedEmployee {
   name: string;
   phone: string | null;
   is_owner: boolean;
+  is_co_owner: boolean;
   status: EmployeeStatus;
   suspended_by: string | null;
   can_edit_catalog: boolean;
@@ -73,6 +75,7 @@ export interface InviteResult {
   name?: string;
   token?: string;
   is_owner?: boolean;
+  is_co_owner?: boolean;
   status?: EmployeeStatus;
   /** Nom du boss qui a suspendu l'accès (renvoyé par employee_state). */
   suspended_by?: string | null;
@@ -86,8 +89,17 @@ const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export const isSupabaseConfigured = Boolean(url && anonKey);
 
+
 export const supabase: SupabaseClient | null = isSupabaseConfigured
-  ? createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } })
+  ? createClient(url, anonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false,
+        storage: supabaseAuthStorage,          // ← LA correction critique
+        storageKey: 'quincaillerie.auth',      // ← nom stable, partagé
+      },
+    })
   : null;
 
 export async function authPortal(input: Record<string, string>): Promise<AuthPortalResult> {
@@ -155,6 +167,31 @@ export async function fetchCategories(): Promise<ProductCategory[]> {
     .order('sort_order', { ascending: true });
   if (error) throw error;
   return (data ?? []) as ProductCategory[];
+}
+
+export async function createStoreCategory(actor: Actor, name: string): Promise<ProductCategory> {
+  if (!supabase || !actor.id) throw new Error('Session gérant requise.');
+  const { data, error } = await supabase.rpc('create_store_category', {
+    p_actor_id: actor.id,
+    p_name: name,
+  });
+  if (error) throw error;
+  const result = data as { ok?: boolean; category?: ProductCategory; error?: string } | null;
+  if (!result?.ok || !result.category) {
+    throw new Error(result?.error ?? 'La création de la catégorie a été refusée.');
+  }
+  return result.category;
+}
+
+export async function deleteStoreCategory(actor: Actor, categoryId: string): Promise<void> {
+  if (!supabase || !actor.id) throw new Error('Session gérant requise.');
+  const { data, error } = await supabase.rpc('delete_store_category', {
+    p_actor_id: actor.id,
+    p_category_id: categoryId,
+  });
+  if (error) throw error;
+  const result = data as { ok?: boolean; error?: string } | null;
+  if (!result?.ok) throw new Error(result?.error ?? 'La suppression de la catégorie a été refusée.');
 }
 
 export async function fetchProducts(includeArchived = false): Promise<Product[]> {
@@ -231,12 +268,31 @@ export async function isProductArchived(productId: string): Promise<boolean> {
 }
 
 /** Vrai si l'erreur signifie que la fonction RPC n'existe pas sur le serveur. */
-function isMissingRpc(error: { code?: string; message?: string } | null): boolean {
+function isMissingRpc(error: { code?: string; message?: string; status?: number } | null): boolean {
   if (!error) return false;
   const code = error.code ?? '';
-  if (code === 'PGRST202' || code === '42883') return true;
+  if (code === 'PGRST202' || code === '42883' || error.status === 404) return true;
   return /could not find the function|function .* does not exist/i.test(error.message ?? '');
 }
+
+function employeeMutationResult(data: unknown): { ok: boolean; employee?: Employee; error?: string } {
+  const result = data as { ok?: unknown; employee?: Employee; error?: unknown } | null;
+  if (result?.ok !== true) {
+    return {
+      ok: false,
+      error: typeof result?.error === 'string' ? result.error : 'La création a été refusée par le serveur.',
+    };
+  }
+  if (!result.employee || typeof result.employee.id !== 'string') {
+    return { ok: false, error: 'Le serveur n’a pas renvoyé les données du nouvel employé.' };
+  }
+  return {
+    ok: true,
+    employee: { ...result.employee, is_co_owner: result.employee.is_co_owner === true },
+  };
+}
+
+const EMPLOYEE_MIGRATION_REQUIRED = 'La base doit être mise à jour avant de gérer les employés.';
 
 // ---------- Employees / permissions (vérifiées côté serveur) ----------
 
@@ -299,10 +355,11 @@ interface EmployeeRow {
   role: string | null;
   is_active: boolean;
   can_edit_catalog: boolean;
+  is_co_owner?: boolean;
   created_at: string;
 }
 
-const EMPLOYEE_COLUMNS = 'id, name, phone, role, is_active, can_edit_catalog, created_at';
+const EMPLOYEE_COLUMNS = 'id, name, phone, role, is_active, can_edit_catalog, is_co_owner, created_at';
 
 function newInviteToken(): string {
   const bytes = new Uint8Array(24);
@@ -325,6 +382,7 @@ function decodeEmployeeRow(row: EmployeeRow): Employee {
     status: encoded ? (parts[1] as EmployeeStatus) : row.is_active ? 'active' : 'suspended',
     can_edit_catalog: !!row.can_edit_catalog,
     can_add_products: encoded && parts[2] === '1',
+    is_co_owner: !!row.is_co_owner,
     access_token: encoded ? parts.slice(3).join('.') : row.id,
     created_at: row.created_at,
   };
@@ -471,12 +529,19 @@ export async function listEmployees(actor: Actor): Promise<{ ok: boolean; employ
     });
     if (!error) {
       const res = data as unknown as { ok: boolean; employees: Employee[]; error?: string };
-      return { ok: res.ok, employees: res.employees ?? [], error: res.error };
+      return {
+        ok: res.ok,
+        employees: (res.employees ?? []).map((employee) => ({
+          ...employee,
+          is_co_owner: employee.is_co_owner === true,
+        })),
+        error: res.error,
+      };
     }
     return {
       ok: false,
       employees: [],
-      error: isMissingRpc(error) ? 'La base doit être mise à jour avant de gérer les employés.' : error.message,
+      error: isMissingRpc(error) ? EMPLOYEE_MIGRATION_REQUIRED : error.message,
     };
   }
   return { ok: false, employees: [], error: 'Session gérant requise.' };
@@ -484,7 +549,7 @@ export async function listEmployees(actor: Actor): Promise<{ ok: boolean; employ
 
 export async function createEmployee(
   actor: Actor,
-  input: { name: string; phone: string | null; canEditCatalog: boolean; canAddProducts: boolean },
+  input: { name: string; phone: string | null; canEditCatalog: boolean; canAddProducts: boolean; isCoOwner: boolean },
 ): Promise<{ ok: boolean; employee?: Employee; error?: string }> {
   if (!supabase) return { ok: false, error: 'Supabase non configuré' };
   if (actor.id) {
@@ -495,9 +560,25 @@ export async function createEmployee(
       p_phone: input.phone,
       p_can_edit: input.canEditCatalog,
       p_can_add: input.canAddProducts,
+      p_is_co_owner: input.isCoOwner,
     });
-    if (!error) return data as unknown as { ok: boolean; employee?: Employee; error?: string };
-    return { ok: false, error: isMissingRpc(error) ? 'La base doit être mise à jour avant de gérer les employés.' : error.message };
+    if (!error) return employeeMutationResult(data);
+    if (isMissingRpc(error) && !input.isCoOwner) {
+      const legacy = await supabase.rpc('create_employee', {
+        p_actor_id: actor.id,
+        p_actor_token: actor.token,
+        p_name: input.name,
+        p_phone: input.phone,
+        p_can_edit: input.canEditCatalog,
+        p_can_add: input.canAddProducts,
+      });
+      if (!legacy.error) return employeeMutationResult(legacy.data);
+      return {
+        ok: false,
+        error: isMissingRpc(legacy.error) ? EMPLOYEE_MIGRATION_REQUIRED : legacy.error.message,
+      };
+    }
+    return { ok: false, error: isMissingRpc(error) ? EMPLOYEE_MIGRATION_REQUIRED : error.message };
   }
   return { ok: false, error: 'Session gérant requise.' };
 }
@@ -505,7 +586,7 @@ export async function createEmployee(
 export async function updateEmployee(
   actor: Actor,
   employeeId: string,
-  patch: { status?: EmployeeStatus; canEditCatalog?: boolean; canAddProducts?: boolean },
+  patch: { status?: EmployeeStatus; canEditCatalog?: boolean; canAddProducts?: boolean; isCoOwner?: boolean },
 ): Promise<{ ok: boolean; employee?: Employee; error?: string }> {
   if (!supabase) return { ok: false, error: 'Supabase non configuré' };
   if (actor.id) {
@@ -514,11 +595,51 @@ export async function updateEmployee(
       p_actor_token: actor.token,
       p_employee_id: employeeId,
       p_status: patch.status ?? null,
-      p_can_edit: patch.canEditCatalog ?? null,
-      p_can_add: patch.canAddProducts ?? null,
+      p_can_edit: typeof patch.canEditCatalog === 'boolean' ? patch.canEditCatalog : null,
+      p_can_add: typeof patch.canAddProducts === 'boolean' ? patch.canAddProducts : null,
+      p_is_co_owner: typeof patch.isCoOwner === 'boolean' ? patch.isCoOwner : null,
     });
-    if (!error) return data as unknown as { ok: boolean; employee?: Employee; error?: string };
-    return { ok: false, error: isMissingRpc(error) ? 'La base doit être mise à jour avant de gérer les employés.' : error.message };
+    if (!error) {
+      const result = data as { ok?: unknown; employee?: Employee; error?: unknown } | null;
+      if (result?.ok !== true) {
+        return {
+          ok: false,
+          error: typeof result?.error === 'string' ? result.error : 'La modification a été refusée par le serveur.',
+        };
+      }
+      if (!result.employee || typeof result.employee.id !== 'string') {
+        return { ok: false, error: 'Le serveur n’a pas renvoyé les données de l’employé modifié.' };
+      }
+      return { ok: true, employee: { ...result.employee, is_co_owner: result.employee.is_co_owner === true } };
+    }
+    if (isMissingRpc(error) && patch.isCoOwner !== true) {
+      const legacy = await supabase.rpc('update_employee', {
+        p_actor_id: actor.id,
+        p_actor_token: actor.token,
+        p_employee_id: employeeId,
+        p_status: patch.status ?? null,
+        p_can_edit: typeof patch.canEditCatalog === 'boolean' ? patch.canEditCatalog : null,
+        p_can_add: typeof patch.canAddProducts === 'boolean' ? patch.canAddProducts : null,
+      });
+      if (!legacy.error) {
+        const result = legacy.data as { ok?: unknown; employee?: Employee; error?: unknown } | null;
+        if (result?.ok === true && result.employee && typeof result.employee.id === 'string') {
+          return {
+            ok: true,
+            employee: { ...result.employee, is_co_owner: result.employee.is_co_owner === true },
+          };
+        }
+        return {
+          ok: false,
+          error: typeof result?.error === 'string' ? result.error : 'La modification a été refusée par le serveur.',
+        };
+      }
+      return {
+        ok: false,
+        error: isMissingRpc(legacy.error) ? EMPLOYEE_MIGRATION_REQUIRED : legacy.error.message,
+      };
+    }
+    return { ok: false, error: isMissingRpc(error) ? EMPLOYEE_MIGRATION_REQUIRED : error.message };
   }
   return { ok: false, error: 'Session gérant requise.' };
 }
@@ -571,10 +692,21 @@ export async function fetchStore(): Promise<StoreInfo | null> {
   return (data as unknown as StoreInfo) ?? null;
 }
 
-export async function updateStore(id: string, patch: Partial<Pick<StoreInfo, 'name' | 'phone' | 'address'>>): Promise<void> {
+export async function updateStore(id: string, patch: Partial<Pick<StoreInfo, 'name' | 'phone' | 'address' | 'icon_url'>>): Promise<void> {
   if (!supabase) return;
   const { error } = await supabase.from('stores').update(patch).eq('id', id);
   if (error) throw error;
+}
+
+export async function uploadStoreIcon(blob: Blob, storeId: string): Promise<string> {
+  if (!supabase) throw new Error('Supabase non configuré');
+  const path = `${storeId}/icon.jpg`;
+  const { error } = await supabase.storage
+    .from('store-icons')
+    .upload(path, blob, { cacheControl: '3600', upsert: true, contentType: 'image/jpeg' });
+  if (error) throw error;
+  const { data } = supabase.storage.from('store-icons').getPublicUrl(path);
+  return `${data.publicUrl}?v=${Date.now()}`;
 }
 
 // ---------- Sales ----------
@@ -854,17 +986,34 @@ export async function fetchProductStockDetails(productId: string): Promise<{
 
 // ---------- Storage (product images) ----------
 
+function productImageStoragePath(file: File, productId: string): string {
+  const originalExt = file.name.split('.').pop()?.toLowerCase() ?? 'jpg';
+  const safeExt = originalExt.replace(/[^a-z0-9]/g, '') || 'jpg';
+  return `products/${productId}/${Date.now()}.${safeExt}`;
+}
 
 export async function uploadProductImage(
   file: File,
-  productId: string
+  productId: string,
+  cacheVersion = Date.now(),
 ): Promise<string | null> {
-  if (!supabase) return null;
+  if (!supabase) throw new Error('Supabase non configuré');
+  if (file.size === 0) throw new Error('La photo sélectionnée est vide.');
 
-  // Lire la photo originale
-  const image = await createImageBitmap(file);
+  const imageUrl = URL.createObjectURL(file);
+  let image: (CanvasImageSource & { width: number; height: number; close?: () => void }) | null = null;
 
   try {
+    try {
+      image = await createImageBitmap(file);
+    } catch {
+      const element = new Image();
+      element.src = imageUrl;
+      await element.decode();
+      image = element;
+    }
+    if (image.width <= 0 || image.height <= 0) throw new Error('La photo sélectionnée est illisible.');
+
     // Recadrer au centre en carré
     const size = Math.min(image.width, image.height);
     const x = (image.width - size) / 2;
@@ -901,9 +1050,8 @@ export async function uploadProductImage(
       );
     });
 
-    const path = `products/${productId}-${Date.now()}.jpg`;
-
-    const { error } = await supabase.storage
+    const path = productImageStoragePath(file, productId);
+    const { data: uploaded, error } = await supabase.storage
       .from('product-images')
       .upload(path, blob, {
         cacheControl: '3600',
@@ -912,15 +1060,24 @@ export async function uploadProductImage(
       });
 
     if (error) throw error;
+    if (!uploaded?.path) throw new Error('Supabase Storage n’a pas confirmé le chemin de la photo.');
 
     const { data } = supabase.storage
       .from('product-images')
-      .getPublicUrl(path);
+      .getPublicUrl(uploaded.path);
 
-    return data.publicUrl ?? null;
+    return data.publicUrl ? `${data.publicUrl}?v=${cacheVersion}` : null;
   } finally {
-    image.close();
+    image?.close?.();
+    URL.revokeObjectURL(imageUrl);
   }
+}
+
+export function productImagePublicUrl(file: File, productId: string, cacheVersion = Date.now()): string {
+  if (!supabase) throw new Error('Supabase non configuré');
+  const path = productImageStoragePath(file, productId);
+  const { data } = supabase.storage.from('product-images').getPublicUrl(path);
+  return `${data.publicUrl}?v=${cacheVersion}`;
 }
 
 

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Home, ShoppingCart, History, Crown, Plus, Store as StoreIcon,
-  Check, ArrowRight, LogOut, Package, Receipt,
+  Check, ArrowRight, LogOut, Pencil, Package, Receipt,
 } from 'lucide-react';
+import { persistentStorage } from '@/lib/persistentStorage';
 import { classNames, formatFCFA, vibrate } from '@/lib/format';
 import { getHostContext, slugFromName, storeUrl, usesPathRouting } from '@/lib/tenant';
 import { userMessage } from '@/lib/errors';
@@ -27,10 +28,12 @@ import { UNIT_GROS, UNIT_DETAIL, isGrosUnit, isDetailUnit } from '@/lib/product'
 import {
   fetchCategories, fetchProducts, fetchStore, registerSale, fetchSaleWithItems,
   isSupabaseConfigured, pingSupabase, saveProduct, isProductArchived, employeeState,
-  uploadProductImage, deleteProductImage, authPortal, setAuthSession,
+  uploadProductImage, deleteProductImage, uploadStoreIcon, updateStore, authPortal, setAuthSession,
   getAuthenticatedEmployee, signOut as signOutSupabase, supabase, type Actor, type AuthPortalResult,
+  productImagePathFromUrl,
 } from '@/lib/supabase';
 import type { CartLine, Product, ProductCategory, ProductSaleUnit, StoreInfo, Sale, ProductInput } from '@/types';
+import { applyPwaStoreIcon, cacheStoreIcon, cachedStoreIcon, makeStoreIcon } from '@/lib/storeIcon';
 
 type Tab = 'home' | 'sell' | 'history' | 'stock' | 'expenses' | 'boss';
 type BossScreen = 'dashboard' | 'employees' | 'settings';
@@ -42,6 +45,42 @@ const DEMO_STORE: StoreInfo = {
   address: '',
   is_demo: true,
 };
+
+interface OfflineSnapshot {
+  store: StoreInfo;
+  categories: ProductCategory[];
+  products: Product[];
+}
+
+function offlineSnapshotKey(employeeId: string): string {
+  return `quincaillerie.offlineSnapshot.${employeeId}`;
+}
+
+function readOfflineSnapshot(employeeId: string): OfflineSnapshot | null {
+  try {
+    const raw = persistentStorage.getItem(offlineSnapshotKey(employeeId));
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<OfflineSnapshot>;
+    if (!value.store || typeof value.store.id !== 'string'
+      || !Array.isArray(value.categories) || !Array.isArray(value.products)) return null;
+    return {
+      store: value.store,
+      categories: value.categories,
+      products: value.products,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeOfflineSnapshot(employeeId: string, snapshot: OfflineSnapshot): boolean {
+  try {
+    persistentStorage.setItem(offlineSnapshotKey(employeeId), JSON.stringify(snapshot));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function newUuid(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
@@ -107,18 +146,27 @@ function decrementProductsStock(products: Product[], lines: CartLine[]): Product
 export default function App() {
   const {
     profile, identityReady, isGerant, canEditCatalog, canAddProducts,
-    legacyEmployee, markIdentityReady, applyOwner, applyEmployee, applyRemoteState,
+    legacyEmployee, markIdentityReady, applyOwner, applyCoOwner, applyEmployee, applyRemoteState,
     clearIdentity, clearLegacyIdentity,
   } = useUser();
   const offline = useOfflineSync();
   const { notify } = useToast();
 
   const [tab, setTab] = useState<Tab>('home');
+  const [productEditMode, setProductEditMode] = useState(false);
   const [bossScreen, setBossScreen] = useState<BossScreen>('dashboard');
   const [creditSalesEnabled, setCreditSalesEnabled] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [store, setStore] = useState<StoreInfo | null>(null);
+  const [storeIconUrl, setStoreIconUrl] = useState<string | null>(() => {
+    const snapshot = profile.employeeId ? readOfflineSnapshot(profile.employeeId) : null;
+    return snapshot
+      ? cachedStoreIcon(snapshot.store.id) ?? snapshot.store.icon_url ?? null
+      : null;
+  });
+  const [savingStoreIcon, setSavingStoreIcon] = useState(false);
+  const storeIconInput = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [online, setOnline] = useState<boolean>(isSupabaseConfigured);
@@ -160,11 +208,16 @@ export default function App() {
    * locaux historiques ne sont plus acceptés comme preuve d'identité.
    */
   const resolveActor = useCallback(async (): Promise<{ actor: Actor | null; error: string | null }> => {
-    if (actor.id && actor.token) return { actor, error: null };
-    if (actor.id && supabase) return { actor: { id: actor.id, token: '' }, error: null };
-    if (!isSupabaseConfigured) {
+    if (!isSupabaseConfigured || !supabase) {
       return { actor: null, error: 'Connexion au serveur impossible. Vérifie ton réseau.' };
     }
+    const { data, error } = await supabase.auth.getSession();
+    if (error) return { actor: null, error: userMessage(error) };
+    if (!data.session?.access_token) {
+      return { actor: null, error: 'Session Supabase expirée : reconnecte-toi puis réessaie.' };
+    }
+    if (actor.id && actor.token) return { actor, error: null };
+    if (actor.id) return { actor: { id: actor.id, token: '' }, error: null };
     return { actor: null, error: 'Session expirée : reconnecte-toi puis réessaie.' };
   }, [actor]);
 
@@ -180,7 +233,10 @@ export default function App() {
       ]);
       setCategories(cats);
       setProducts(prods);
-      if (st) setStore(st);
+      if (st) {
+        setStore(st);
+        setStoreIconUrl(st.icon_url ?? cachedStoreIcon(st.id));
+      }
     } catch (e) {
       setLoadError(userMessage(e));
       setOnline(false);
@@ -190,8 +246,27 @@ export default function App() {
   }, [profile.employeeId]);
 
   useEffect(() => {
-    if (profile.employeeId) loadAll();
+    applyPwaStoreIcon(store?.icon_url ?? null);
+  }, [store?.icon_url]);
+
+  useEffect(() => {
+    if (!profile.employeeId) return;
+    const snapshot = readOfflineSnapshot(profile.employeeId);
+    if (snapshot) {
+      setStore(snapshot.store);
+      setCategories(snapshot.categories);
+      setProducts(snapshot.products);
+      setStoreIconUrl(cachedStoreIcon(snapshot.store.id) ?? snapshot.store.icon_url ?? null);
+    }
+    void loadAll();
   }, [profile.employeeId, loadAll]);
+
+  useEffect(() => {
+    if (!profile.employeeId || !store) return;
+    if (!writeOfflineSnapshot(profile.employeeId, { store, categories, products })) {
+      setLoadError('Cache hors ligne indisponible sur cet appareil. Gardez une connexion pour recharger le catalogue.');
+    }
+  }, [profile.employeeId, store, categories, products]);
 
   /** Tirer vers le bas : on renvoie d'abord les opérations en attente, puis on relit les données. */
   const refreshAll = useCallback(async () => {
@@ -216,7 +291,12 @@ export default function App() {
           setSuspendedBy(st.suspended_by ?? 'le boss');
         } else {
           setSuspendedBy(null);
-          applyRemoteState({ name: st.name, canEditCatalog: st.can_edit_catalog, canAddProducts: st.can_add_products });
+          applyRemoteState({
+            name: st.name,
+            canEditCatalog: st.can_edit_catalog,
+            canAddProducts: st.can_add_products,
+            isCoOwner: st.is_co_owner,
+          });
         }
       } else if (st.error && !isNetworkError(st.error)) {
         setSuspendedBy(st.suspended_by ?? 'le boss');
@@ -234,6 +314,8 @@ export default function App() {
     setSuspendedBy(null);
     if (employee.is_owner) {
       applyOwner({ employeeId: employee.employee_id, name: employee.name });
+    } else if (employee.is_co_owner) {
+      applyCoOwner({ employeeId: employee.employee_id, name: employee.name });
     } else {
       applyEmployee({
         employeeId: employee.employee_id,
@@ -242,7 +324,7 @@ export default function App() {
         canAddProducts: employee.can_add_products,
       });
     }
-  }, [applyEmployee, applyOwner]);
+  }, [applyCoOwner, applyEmployee, applyOwner]);
 
   const applyPortalSession = useCallback(async (result: AuthPortalResult) => {
     if (!result.ok || !result.session) {
@@ -267,12 +349,32 @@ export default function App() {
     identityBootstrapStarted.current = true;
     (async () => {
       try {
+        // ─── CORRECTION : capture ou rattrapage du token d'invitation ───
+        // 1) On lit d'abord l'URL (premier chargement web après clic WhatsApp).
+        // 2) Si absent, on lit le cookie persisté lors d'un précédent chargement web
+        //    (cas : employé a ajouté la PWA AVANT d'accepter l'invitation).
+        // 3) En dernier recours, on lit le paramètre conservé dans l'URL de lancement PWA.
         const params = new URLSearchParams(window.location.search);
-        const invite = params.get('invite');
+        let invite = params.get('invite');
+
+        if (invite) {
+          // Persiste immédiatement : si l'utilisateur ajoute la PWA à l'écran
+          // d'accueil maintenant, le token survivra dans le cookie partagé.
+          persistentStorage.setCookieOnly('pending_invite', invite);
+        } else {
+          invite = persistentStorage.getCookieOnly('pending_invite');
+          if (invite) params.set('invite', invite); // pour le nettoyage d'URL plus bas
+        }
+
         const host = getHostContext();
-        if (invite && isSupabaseConfigured && host.slug) {
+        // ⚠️ CORRECTION : l'invitation ne dépend plus de host.slug.
+        // Sur un lancement PWA iOS démarré à '/', host.slug peut être null alors
+        // que l'invitation est parfaitement valide (le backend retrouve la
+        // boutique à partir du token). On accepte donc l'invitation partout.
+        if (invite && isSupabaseConfigured) {
           const result = await authPortal({ action: 'accept-invite', token: invite });
           await applyPortalSession(result);
+          persistentStorage.removeCookieOnly('pending_invite');
           params.delete('invite');
           const query = params.toString();
           window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
@@ -328,7 +430,9 @@ export default function App() {
           await signOutSupabase();
         }
 
-        if (legacyEmployee && host.slug) {
+        if (!sessionData.session && navigator.onLine) clearIdentity();
+
+        if (legacyEmployee) {
           const result = await authPortal({
             action: 'accept-invite',
             token: legacyEmployee.accessToken,
@@ -348,7 +452,7 @@ export default function App() {
         markIdentityReady();
       }
     })();
-  }, [applyPortalSession, clearLegacyIdentity, legacyEmployee, markIdentityReady, notify]);
+  }, [applyPortalSession, clearIdentity, clearLegacyIdentity, legacyEmployee, markIdentityReady, notify]);
 
   // CORRIGÉ (nouveau) : rattrapage du profil tant qu'une session Supabase existe
   // mais que profile.employeeId n'est pas encore chargé (échec réseau au boot,
@@ -489,6 +593,7 @@ export default function App() {
       clearLegacyIdentity();
       setSuspendedBy(null);
       setStore(null);
+      setStoreIconUrl(null);
       setProducts([]);
       setCategories([]);
       setTab('home');
@@ -499,6 +604,7 @@ export default function App() {
 
   const go = useCallback((t: Tab) => {
     vibrate(15);
+    if (t !== 'sell') setProductEditMode(false);
     if (t === 'boss') setBossScreen('dashboard');
     setTab(t);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -677,22 +783,53 @@ export default function App() {
     setProducts((prev) => [prod, ...prev].sort((a, b) => a.name.localeCompare(b.name)));
   }
 
+  async function handleStoreIconChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!store?.id || !isGerant) {
+      notify('Seul un gérant peut modifier l’icône de la boutique.');
+      return;
+    }
+    if (!offline.online) {
+      notify('Une connexion est nécessaire pour enregistrer l’icône de la boutique.');
+      return;
+    }
+
+    setSavingStoreIcon(true);
+    try {
+      const processed = await makeStoreIcon(file);
+      const iconUrl = await uploadStoreIcon(processed.blob, store.id);
+      await updateStore(store.id, { icon_url: iconUrl });
+      let cacheUnavailable = false;
+      try {
+        cacheStoreIcon(store.id, processed.dataUrl);
+      } catch {
+        cacheUnavailable = true;
+      }
+      setStoreIconUrl(processed.dataUrl);
+      setStore((current) => current ? { ...current, icon_url: iconUrl } : current);
+      notify(cacheUnavailable
+        ? 'Icône mise à jour, mais le cache hors ligne est indisponible sur cet appareil.'
+        : 'Icône de la boutique mise à jour.');
+    } catch (e) {
+      notify(userMessage(e));
+    } finally {
+      setSavingStoreIcon(false);
+    }
+  }
+
   async function handleProductSubmit(value: ProductFormValue, imageFile: File | null) {
     const canWrite = offline.online && isSupabaseConfigured;
     try {
       if (editingProduct) {
-        let imageUrl = value.image_url;
         const previousImageUrl = editingProduct.image_url;
-        if (imageFile) {
-          if (!canWrite) return { ok: false, error: 'La modification de la photo nécessite une connexion.' };
-          const url = await uploadProductImage(imageFile, editingProduct.id);
-          if (url) imageUrl = url;
-        }
+        if (imageFile && !canWrite) return { ok: false, error: 'La modification de la photo nécessite une connexion.' };
         const input: ProductInput = {
           id: editingProduct.id,
           name: value.name,
           category_id: value.category_id ?? editingProduct.category_id,
-          image_url: imageUrl,
+          image_url: imageFile ? previousImageUrl : value.image_url,
           stock_qty: value.stock_qty,
           purchase_price: value.purchase_price,
           low_stock_threshold: editingProduct.low_stock_threshold,
@@ -718,24 +855,63 @@ export default function App() {
           }
           return { ok: false, error: userMessage(res.error) };
         }
+        let photoWarning = false;
+        let photoWarningDetail = '';
+        let savedImageUrl: string | null = null;
+        if (imageFile) {
+          try {
+            const imageUrl = await uploadProductImage(imageFile, editingProduct.id);
+            if (imageUrl) {
+              const photo = await saveProduct(
+                'update',
+                { ...input, image_url: imageUrl, idempotency_key: null },
+                identity.actor,
+              );
+              if (!photo.ok) {
+                photoWarning = true;
+                photoWarningDetail = userMessage(photo.error);
+                await deleteProductImage(imageUrl);
+              } else savedImageUrl = imageUrl;
+            } else {
+              photoWarning = true;
+              photoWarningDetail = 'Supabase Storage n’a pas renvoyé d’URL publique.';
+            }
+          } catch (e) {
+            photoWarning = true;
+            photoWarningDetail = userMessage(e);
+          }
+        }
         // Remplacement de photo : on efface l'ancienne du stockage pour éviter
         // un fichier orphelin (sauf si un autre produit la partage encore).
-        if (imageFile && previousImageUrl && previousImageUrl !== imageUrl) {
-          const shared = products.some((p) => p.id !== editingProduct.id && p.image_url === previousImageUrl);
+        const previousImagePath = productImagePathFromUrl(previousImageUrl);
+        const savedImagePath = productImagePathFromUrl(savedImageUrl);
+        if (imageFile && !photoWarning && previousImagePath && previousImagePath !== savedImagePath) {
+          const shared = products.some((p) =>
+            p.id !== editingProduct.id && productImagePathFromUrl(p.image_url) === previousImagePath
+          );
           if (!shared) {
             try { await deleteProductImage(previousImageUrl); } catch { /* la photo reste, sans bloquer */ }
           }
         }
         await loadAll();
-        notify('Produit enregistré.');
+        notify(photoWarning
+          ? `Produit enregistré, mais la photo n’a pas pu être envoyée. ${photoWarningDetail}`
+          : 'Produit enregistré.');
         return { ok: true };
       }
 
       const newId = newUuid();
+      if (!canWrite && imageFile) {
+        return { ok: false, error: 'L’ajout d’une photo nécessite une connexion.' };
+      }
+      const photoCacheVersion = Date.now();
       const input: ProductInput = {
         id: newId,
         name: value.name,
         category_id: value.category_id,
+        // La photo n'est jamais présumée ici : son URL réelle n'est connue
+        // qu'après l'envoi au stockage (voir plus bas). On rattache donc la
+        // photo au produit par une mise à jour, comme pour la modification.
         image_url: null,
         stock_qty: value.stock_qty,
         purchase_price: value.purchase_price,
@@ -745,7 +921,6 @@ export default function App() {
         idempotency_key: `prod-new-${newId}`,
       };
       if (!canWrite) {
-        if (imageFile) return { ok: false, error: 'L’ajout d’une photo nécessite une connexion.' };
         offline.enqueue({ type: 'adjust_stock', payload: { mode: 'create', input, actor } });
         applyLocalProductCreate(input, newId);
         notify('Produit enregistré hors-ligne. Il sera envoyé au retour du réseau.');
@@ -763,22 +938,39 @@ export default function App() {
         }
         return { ok: false, error: userMessage(res.error) };
       }
-      // Photo : envoyée après la création. Son échec n'annule pas le produit,
-      // mais l'utilisateur en est informé (pas de réussite trompeuse).
+      // Photo : envoyée après la création, puis rattachée au produit par une
+      // mise à jour avec l'URL RÉELLE renvoyée par le stockage. Son échec
+      // n'annule pas le produit, mais l'utilisateur en est informé (pas de
+      // réussite trompeuse).
       let photoWarning = false;
+      let photoWarningDetail = '';
       if (imageFile) {
         const pid = res.product_id ?? newId;
         try {
-          const url = await uploadProductImage(imageFile, pid);
-          if (url) {
-            const photo = await saveProduct('update', { ...input, id: pid, image_url: url, idempotency_key: null }, identity.actor);
-            if (!photo.ok) photoWarning = true;
-          } else photoWarning = true;
-        } catch { photoWarning = true; }
+          const url = await uploadProductImage(imageFile, pid, photoCacheVersion);
+          if (!url) {
+            photoWarning = true;
+            photoWarningDetail = 'Supabase Storage n’a pas renvoyé d’URL publique.';
+          } else {
+            const photo = await saveProduct(
+              'update',
+              { ...input, image_url: url, idempotency_key: null },
+              identity.actor,
+            );
+            if (!photo.ok) {
+              photoWarning = true;
+              photoWarningDetail = userMessage(photo.error);
+              await deleteProductImage(url);
+            }
+          }
+        } catch (e) {
+          photoWarning = true;
+          photoWarningDetail = userMessage(e);
+        }
       }
       await loadAll();
       notify(photoWarning
-        ? 'Produit enregistré, mais la photo n’a pas pu être envoyée.'
+        ? `Produit enregistré, mais la photo n’a pas pu être envoyée. ${photoWarningDetail}`
         : 'Produit enregistré.');
       return { ok: true };
     } catch (e) {
@@ -875,10 +1067,40 @@ export default function App() {
             <button type="button" onClick={() => setSignOutConfirmOpen(true)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-500 transition hover:bg-red-50 hover:text-red-600" aria-label="Se déconnecter" title="Se déconnecter">
               <LogOut size={18} />
             </button>
-            <button type="button" onClick={() => go('home')} className="flex min-w-0 items-center gap-2">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 text-white shadow">
-                <StoreIcon size={20} />
-              </span>
+            <div className="relative h-9 w-9 shrink-0">
+              <button
+                type="button"
+                onClick={() => go('home')}
+                className={classNames(
+                  'flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-slate-300 bg-pink-50 text-pink-600',
+                )}
+                aria-label="Accueil"
+              >
+                {storeIconUrl
+                  ? <img src={storeIconUrl} alt="" className="h-full w-full object-cover" />
+                  : <StoreIcon size={20} />}
+              </button>
+              {isGerant && productEditMode && (
+                <button
+                  type="button"
+                  onClick={() => storeIconInput.current?.click()}
+                  disabled={savingStoreIcon}
+                  className="absolute -bottom-1 -right-1 z-10 flex h-5 w-5 items-center justify-center rounded-full border border-white bg-slate-800 text-white shadow-md disabled:opacity-60"
+                  aria-label="Changer l’icône de la boutique"
+                  title="Changer l’icône de la boutique"
+                >
+                  <Pencil size={11} />
+                </button>
+              )}
+              <input
+                ref={storeIconInput}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleStoreIconChange}
+              />
+            </div>
+            <button type="button" onClick={() => go('home')} className="min-w-0 text-left">
               <div className="min-w-0 text-left">
                 <h1 className="truncate text-base font-extrabold text-slate-800">{store?.name ?? 'Quincaillerie'}</h1>
                 <p className="truncate text-[11px] text-slate-500">Profil : {sellerName}</p>
@@ -932,6 +1154,8 @@ export default function App() {
               onNotify={notify}
               onRefresh={refreshAll}
               onBack={() => go('home')}
+              editMode={productEditMode}
+              onEditModeChange={setProductEditMode}
             />
           )
         ) : tab === 'history' ? (
@@ -1275,8 +1499,8 @@ function AuthPage({
   }
 
   const titles: Record<Step, string> = {
-    login: 'Connexion gérant',
-    signup: 'Créer une boutique',
+    login: 'Se connecter',
+    signup: 'S\'enregistrer',
     forgot: 'PIN oublié ?',
     verify: 'Code temporaire',
     'new-pin': 'Nouveau PIN',
@@ -1337,7 +1561,7 @@ function AuthPage({
             </button>
             {host.root && usesPathRouting() && (
               <button type="button" onClick={() => { window.history.replaceState({}, '', '/'); setStep('signup'); setError(null); }} className="mt-3 w-full text-center text-sm font-semibold text-orange-600">
-                Première visite ? Créer une boutique
+                Première visite ? S'enregistrer
               </button>
             )}
           </>
@@ -1350,7 +1574,7 @@ function AuthPage({
               <input value={storeName} onChange={(event) => { setStoreName(event.target.value); setSlug(slugFromName(event.target.value)); }} autoComplete="organization" placeholder="Ex. : Boutique du Centre" className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-orange-400" />
             </label>
             <label className="mt-3 block">
-              <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Nom du gérant</span>
+              <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Nom du Patron</span>
               <input value={ownerName} onChange={(event) => setOwnerName(event.target.value)} autoComplete="name" placeholder="Ex. : Awa Koné" className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-orange-400" />
             </label>
             <label className="mt-3 block">
@@ -1371,11 +1595,11 @@ function AuthPage({
               />
             </label>
             <button type="button" onClick={submitSignup} disabled={busy || pin.length !== 4 || !storeName.trim() || !ownerName.trim() || !phone.trim()} className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-orange-500 to-orange-600 px-4 py-3.5 text-base font-bold text-white shadow disabled:opacity-60">
-              <Check size={20} /> {busy ? 'Création…' : 'Créer ma boutique'}
+              <Check size={20} /> {busy ? 'Création…' : 'Commencer'}
             </button>
             {host.root && usesPathRouting() && (
               <button type="button" onClick={() => { setStep('login'); setError(null); }} className="mt-3 w-full text-center text-sm font-semibold text-slate-500">
-                Déjà une boutique ? Se connecter
+                Déjà enregistré ? Connecte-toi ici
               </button>
             )}
           </>

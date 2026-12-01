@@ -5,9 +5,10 @@ import { userMessage } from '@/lib/errors';
 import { classNames, normalizeCIphone } from '@/lib/format';
 import { usePullToRefresh, PullToRefreshBar } from '@/lib/usePullToRefresh';
 import { SkeletonRow } from '@/components/Skeleton';
+import type { LucideIcon } from 'lucide-react';
 import {
   ChevronLeft, Plus, X, Loader2, MessageCircle, Check,
-  ShieldCheck, ShieldOff, Ban, RotateCcw, Phone, UserPlus,
+  ShieldCheck, ShieldOff, Ban, RotateCcw, Phone, UserPlus, Crown,
 } from 'lucide-react';
 
 const STATUS_META: Record<EmployeeStatus, { label: string; className: string }> = {
@@ -45,9 +46,11 @@ export function EmployeesPage({ actor, onBack, onNotify }: Props) {
   const [phone, setPhone] = useState('');
   const [canEdit, setCanEdit] = useState(false);
   const [canAdd, setCanAdd] = useState(false);
+  const [isCoOwner, setIsCoOwner] = useState(false);
   const [creating, setCreating] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [justCreated, setJustCreated] = useState<Employee | null>(null);
+  const [coOwnerConfirm, setCoOwnerConfirm] = useState<{ confirm: () => void } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -67,12 +70,34 @@ export function EmployeesPage({ actor, onBack, onNotify }: Props) {
   // Actualisation par glissement du haut vers le bas (plus de bouton « Actualiser »).
   const pull = usePullToRefresh(load);
 
-  async function patch(id: string, changes: { status?: EmployeeStatus; canEditCatalog?: boolean; canAddProducts?: boolean }) {
+  async function patch(id: string, changes: { status?: EmployeeStatus; canEditCatalog?: boolean; canAddProducts?: boolean; isCoOwner?: boolean }) {
+    const previous = employees.find((employee) => employee.id === id);
+    if (!previous) return;
+    const optimistic: Partial<Employee> = {};
+    if (changes.status !== undefined) optimistic.status = changes.status;
+    if (changes.canEditCatalog !== undefined) optimistic.can_edit_catalog = changes.canEditCatalog;
+    if (changes.canAddProducts !== undefined) optimistic.can_add_products = changes.canAddProducts;
+    if (changes.isCoOwner !== undefined) optimistic.is_co_owner = changes.isCoOwner;
+    setEmployees((current) => current.map((employee) => employee.id === id ? { ...employee, ...optimistic } : employee));
     setBusyId(id);
-    const res = await updateEmployee(actor, id, changes);
-    setBusyId(null);
-    if (!res.ok) { onNotify(userMessage(res.error)); return; }
-    setEmployees((prev) => prev.map((e) => (e.id === id && res.employee ? res.employee : e)));
+    try {
+      const res = await updateEmployee(actor, id, changes);
+      if (!res.ok) {
+        setEmployees((current) => current.map((employee) => employee.id === id ? previous : employee));
+        onNotify(userMessage(res.error));
+        return;
+      }
+      if (res.employee) {
+        setEmployees((current) => current.map((employee) => employee.id === id
+          ? { ...employee, ...res.employee }
+          : employee));
+      }
+    } catch (e) {
+      setEmployees((current) => current.map((employee) => employee.id === id ? previous : employee));
+      onNotify(userMessage(e));
+    } finally {
+      setBusyId(null);
+    }
   }
 
   async function reinvite(id: string) {
@@ -88,22 +113,28 @@ export function EmployeesPage({ actor, onBack, onNotify }: Props) {
     if (creating) return;
     if (!name.trim()) { setAddError('Le nom de l’employé est requis.'); return; }
     setCreating(true); setAddError(null);
-    const res = await createEmployee(actor, {
-      name: name.trim(),
-      phone: phone.trim() || null,
-      canEditCatalog: canEdit,
-      canAddProducts: canAdd,
-    });
-    setCreating(false);
-    if (!res.ok || !res.employee) { setAddError(userMessage(res.error)); return; }
-    setJustCreated(res.employee);
-    setEmployees((prev) => [...prev, res.employee!]);
+    try {
+      const res = await createEmployee(actor, {
+        name: name.trim(),
+        phone: phone.trim() || null,
+        canEditCatalog: canEdit,
+        canAddProducts: canAdd,
+        isCoOwner,
+      });
+      if (!res.ok || !res.employee) { setAddError(userMessage(res.error)); return; }
+      setJustCreated(res.employee);
+      setEmployees((prev) => [...prev, res.employee!]);
+    } catch (e) {
+      setAddError(userMessage(e));
+    } finally {
+      setCreating(false);
+    }
   }
 
   function closeAdd() {
     setAddOpen(false);
     setJustCreated(null);
-    setName(''); setPhone(''); setCanEdit(false); setCanAdd(false); setAddError(null);
+    setName(''); setPhone(''); setCanEdit(false); setCanAdd(false); setIsCoOwner(false); setAddError(null);
   }
 
   return (
@@ -180,6 +211,17 @@ export function EmployeesPage({ actor, onBack, onNotify }: Props) {
                     label="Autoriser à ajouter de nouveaux produits"
                     icon={ShieldCheck}
                     color="text-orange-600"
+                  />
+                  <Toggle
+                    checked={e.is_co_owner}
+                    disabled={busy}
+                    onChange={(v) => {
+                      if (v) setCoOwnerConfirm({ confirm: () => { void patch(e.id, { isCoOwner: true }); } });
+                      else void patch(e.id, { isCoOwner: false });
+                    }}
+                    label="Autoriser Espace Boss"
+                    icon={Crown}
+                    color="text-violet-600"
                   />
                 </div>
 
@@ -287,6 +329,16 @@ export function EmployeesPage({ actor, onBack, onNotify }: Props) {
                   <div className="space-y-2">
                     <Toggle checked={canEdit} onChange={setCanEdit} label="Autoriser à modifier les informations du stock" icon={ShieldCheck} color="text-blue-600" />
                     <Toggle checked={canAdd} onChange={setCanAdd} label="Autoriser à ajouter de nouveaux produits" icon={ShieldCheck} color="text-orange-600" />
+                    <Toggle
+                      checked={isCoOwner}
+                      onChange={(value) => {
+                        if (value) setCoOwnerConfirm({ confirm: () => setIsCoOwner(true) });
+                        else setIsCoOwner(false);
+                      }}
+                      label="Autoriser Espace Boss"
+                      icon={Crown}
+                      color="text-violet-600"
+                    />
                   </div>
                   {addError && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700 ring-1 ring-red-200">{addError}</p>}
                 </div>
@@ -305,13 +357,43 @@ export function EmployeesPage({ actor, onBack, onNotify }: Props) {
           </div>
         </div>
       )}
+
+      {coOwnerConfirm && (
+        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/50 p-4 sm:items-center">
+          <div className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-5 shadow-xl">
+            <h2 className="text-lg font-extrabold text-slate-800">Autoriser l’Espace Boss ?</h2>
+            <p className="text-sm leading-relaxed text-slate-600">
+              En autorisant cette personne, elle aura les mêmes droits et toutes les fonctionnalités que vous en tant que Boss.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setCoOwnerConfirm(null)}
+                className="flex-1 rounded-xl bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-700"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  coOwnerConfirm.confirm();
+                  setCoOwnerConfirm(null);
+                }}
+                className="flex-1 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-bold text-white"
+              >
+                Confirmer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 function Toggle({ checked, onChange, label, disabled, icon: Icon, color }: {
   checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean;
-  icon: typeof ShieldCheck; color: string;
+  icon: LucideIcon; color: string;
 }) {
   if (disabled) {
     return (

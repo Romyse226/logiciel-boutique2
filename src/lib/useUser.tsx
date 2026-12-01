@@ -1,7 +1,9 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { UserProfile } from '@/types';
+import { persistentStorage } from '@/lib/persistentStorage';
 
 const LEGACY_PROFILE_KEY = 'quincaillerie.userProfile';
+const OFFLINE_PROFILE_KEY = 'quincaillerie.offlineProfile';
 
 interface LegacyEmployeeIdentity {
   employeeId: string;
@@ -10,7 +12,7 @@ interface LegacyEmployeeIdentity {
 
 function readLegacyEmployeeIdentity(): LegacyEmployeeIdentity | null {
   try {
-    const raw = localStorage.getItem(LEGACY_PROFILE_KEY);
+    const raw = persistentStorage.getItem(LEGACY_PROFILE_KEY);
     if (!raw) return null;
     const stored = JSON.parse(raw) as Partial<UserProfile>;
     if (stored.role !== 'employe' || stored.isOwner || !stored.employeeId || !stored.accessToken) return null;
@@ -29,10 +31,35 @@ function emptyProfile(): UserProfile {
     employeeId: null,
     accessToken: '',
     isOwner: false,
+    isCoOwner: false,
     deviceToken: '',
     onboarded: false,
     phone: null,
   };
+}
+
+function readOfflineProfile(): UserProfile {
+  try {
+    const raw = persistentStorage.getItem(OFFLINE_PROFILE_KEY);
+    if (!raw) return emptyProfile();
+    const value = JSON.parse(raw) as Partial<UserProfile>;
+    if (typeof value.employeeId !== 'string' || !value.employeeId) return emptyProfile();
+    const isOwner = value.isOwner === true;
+    const isCoOwner = value.isCoOwner === true;
+    return {
+      ...emptyProfile(),
+      role: isOwner || isCoOwner ? 'gerant' : 'employe',
+      name: typeof value.name === 'string' ? value.name : '',
+      canEditCatalog: isOwner || isCoOwner || value.canEditCatalog === true,
+      canAddProducts: isOwner || isCoOwner || value.canAddProducts === true,
+      employeeId: value.employeeId,
+      isOwner,
+      isCoOwner,
+      onboarded: true,
+    };
+  } catch {
+    return emptyProfile();
+  }
 }
 
 interface IdentityInput {
@@ -46,8 +73,9 @@ interface UserContextValue {
   legacyEmployee: LegacyEmployeeIdentity | null;
   markIdentityReady: () => void;
   applyOwner: (identity: IdentityInput) => void;
+  applyCoOwner: (identity: IdentityInput) => void;
   applyEmployee: (identity: IdentityInput & { canEditCatalog: boolean; canAddProducts: boolean }) => void;
-  applyRemoteState: (state: { name?: string; canEditCatalog?: boolean; canAddProducts?: boolean }) => void;
+  applyRemoteState: (state: { name?: string; canEditCatalog?: boolean; canAddProducts?: boolean; isCoOwner?: boolean }) => void;
   clearIdentity: () => void;
   clearLegacyIdentity: () => void;
   isGerant: boolean;
@@ -58,9 +86,26 @@ interface UserContextValue {
 const UserContext = createContext<UserContextValue | null>(null);
 
 export function UserProvider({ children }: { children: ReactNode }) {
-  const [profile, setProfile] = useState<UserProfile>(emptyProfile);
+  const [profile, setProfile] = useState<UserProfile>(readOfflineProfile);
   const [identityReady, setIdentityReady] = useState(false);
   const [legacyEmployee, setLegacyEmployee] = useState<LegacyEmployeeIdentity | null>(readLegacyEmployeeIdentity);
+
+  useEffect(() => {
+    if (!profile.employeeId) return;
+    try {
+      persistentStorage.setItem(OFFLINE_PROFILE_KEY, JSON.stringify({
+        employeeId: profile.employeeId,
+        name: profile.name,
+        role: profile.role,
+        canEditCatalog: profile.canEditCatalog,
+        canAddProducts: profile.canAddProducts,
+        isOwner: profile.isOwner,
+        isCoOwner: profile.isCoOwner,
+      }));
+    } catch {
+      // Offline identity caching is best-effort; the authenticated session remains authoritative online.
+    }
+  }, [profile]);
 
   const markIdentityReady = useCallback(() => setIdentityReady(true), []);
 
@@ -73,6 +118,20 @@ export function UserProvider({ children }: { children: ReactNode }) {
       canAddProducts: true,
       employeeId: identity.employeeId,
       isOwner: true,
+      isCoOwner: false,
+      onboarded: true,
+    });
+  }, []);
+
+  const applyCoOwner = useCallback((identity: IdentityInput) => {
+    setProfile({
+      ...emptyProfile(),
+      role: 'gerant',
+      name: identity.name || 'Co-gérant',
+      canEditCatalog: true,
+      canAddProducts: true,
+      employeeId: identity.employeeId,
+      isCoOwner: true,
       onboarded: true,
     });
   }, []);
@@ -89,24 +148,34 @@ export function UserProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const applyRemoteState = useCallback((state: { name?: string; canEditCatalog?: boolean; canAddProducts?: boolean }) => {
-    setProfile((current) => ({
-      ...current,
-      name: state.name ?? current.name,
-      canEditCatalog: state.canEditCatalog ?? current.canEditCatalog,
-      canAddProducts: state.canAddProducts ?? current.canAddProducts,
-    }));
+  const applyRemoteState = useCallback((state: { name?: string; canEditCatalog?: boolean; canAddProducts?: boolean; isCoOwner?: boolean }) => {
+    setProfile((current) => {
+      const isCoOwner = state.isCoOwner ?? current.isCoOwner;
+      return {
+        ...current,
+        role: current.isOwner || isCoOwner ? 'gerant' : 'employe',
+        isCoOwner,
+        name: state.name ?? current.name,
+        canEditCatalog: isCoOwner ? true : state.canEditCatalog ?? current.canEditCatalog,
+        canAddProducts: isCoOwner ? true : state.canAddProducts ?? current.canAddProducts,
+      };
+    });
   }, []);
 
   const clearIdentity = useCallback(() => {
     setProfile(emptyProfile());
+    try {
+      persistentStorage.removeItem(OFFLINE_PROFILE_KEY);
+    } catch {
+      // Sign-out still clears the in-memory identity when storage is unavailable.
+    }
     setIdentityReady(true);
   }, []);
 
   const clearLegacyIdentity = useCallback(() => {
     try {
-      localStorage.removeItem(LEGACY_PROFILE_KEY);
-      localStorage.removeItem('quincaillerie.deviceToken');
+      persistentStorage.removeItem(LEGACY_PROFILE_KEY);
+      persistentStorage.removeItem('quincaillerie.deviceToken');
     } finally {
       setLegacyEmployee(null);
     }
@@ -118,15 +187,16 @@ export function UserProvider({ children }: { children: ReactNode }) {
     legacyEmployee,
     markIdentityReady,
     applyOwner,
+    applyCoOwner,
     applyEmployee,
     applyRemoteState,
     clearIdentity,
     clearLegacyIdentity,
-    isGerant: profile.role === 'gerant' && profile.isOwner,
+    isGerant: profile.role === 'gerant',
     canEditCatalog: profile.role === 'gerant' || profile.canEditCatalog,
     canAddProducts: profile.role === 'gerant' || profile.canAddProducts,
   }), [
-    profile, identityReady, legacyEmployee, markIdentityReady, applyOwner,
+    profile, identityReady, legacyEmployee, markIdentityReady, applyOwner, applyCoOwner,
     applyEmployee, applyRemoteState, clearIdentity, clearLegacyIdentity,
   ]);
 

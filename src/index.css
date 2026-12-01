@@ -27,6 +27,31 @@ body {
 button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 
 /*
+ * Zoom automatique iOS : Safari zoome toute la page (sans revenir en arrière)
+ * dès qu'on focalise un champ de saisie dont la taille de police est < 16px.
+ * Les champs de l'appli sont en `text-sm` (14px), ce qui provoque ce zoom
+ * indésirable. On force donc 16px sur les contrôles de saisie ; `!important`
+ * est nécessaire pour primer sur les classes utilitaires Tailwind.
+ *
+ * Le media query cible uniquement les appareils tactiles (téléphones/tablettes),
+ * donc l'affichage desktop reste inchangé (14px). `hover: none` + `pointer: coarse`
+ * est la combinaison standard pour détecter un écran tactile sans souris.
+ */
+/* 
+ * iOS Safari zoome dès qu'un champ calculé < 16px.
+ * Le sélecteur avec :not([hidden]) a une spécificité (0,1,1) 
+ * qui bat .text-sm (0,1,0) — indispensable car Tailwind applique text-sm partout.
+ * On cible uniquement le mobile via max-width pour ne pas toucher le desktop.
+ */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([hidden]),
+  select:not([hidden]),
+  textarea:not([hidden]) {
+    font-size: 16px !important;
+  }
+}
+
+/*
  * Contour noir très fin : rend lisibles les textes blancs posés sur les boutons
  * colorés du parcours de vente (jaune, orange, catégories…).
  * Appliqué uniquement via la classe `text-outline`, jamais globalement.

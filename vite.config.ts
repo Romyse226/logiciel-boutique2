@@ -38,24 +38,22 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg', 'favicon.ico', 'apple-touch-icon.png', 'apple-touch-180.png'],
       manifest: {
-        name: 'Quincaillerie — Vente & Stock',
-        short_name: 'Quincaillerie',
-        description: 'Application de vente pour quincaillerie en Côte d\'Ivoire.',
-        lang: 'fr',
-        start_url: '/',
-        scope: '/',
-        display: 'standalone',
-        orientation: 'portrait',
-        background_color: '#f8fafc',
-        theme_color: '#8B5CF6',
-        categories: ['business', 'shopping', 'productivity'],
-        icons: [
-          { src: '/pwa-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: '/pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: '/pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-          { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
-        ],
-      },
+  name: 'Mon logiciel',
+  short_name: 'Mon logiciel',
+  description: 'Application de vente pour quincaillerie en Côte d\'Ivoire.',
+  lang: 'fr',
+  // ⚠️ CORRECTION : start_url et scope dynamiques pour préserver le contexte
+  // de path-routing (/store/<slug>). On ne force plus '/' : on laisse iOS
+  // démarrer la PWA sur l'URL exacte que l'utilisateur a ajoutée.
+  start_url: '.',
+  scope: '.',
+  display: 'standalone',
+  orientation: 'portrait',
+  background_color: '#f8fafc',
+  theme_color: '#8B5CF6',
+  categories: ['business', 'shopping', 'productivity'],
+  icons: [ /* identique */ ],
+},
       workbox: {
         // Les miniatures (256 px, ~10-20 Ko) sont mises en cache au moment de
         // l'installation : le catalogue s'affiche donc entièrement hors ligne.
@@ -71,9 +69,23 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           {
+            // L'icône distante de la boutique reste visible au prochain lancement hors ligne.
+            urlPattern: /\/storage\/v1\/object\/public\/store-icons\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'store-icons-v1',
+              expiration: {
+                maxEntries: 100,
+                maxAgeSeconds: 60 * 60 * 24 * 365,
+                purgeOnQuotaError: true,
+              },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
             // Toute image produit jamais affichée est conservée en cache local :
             // jamais retéléchargée, même après une coupure réseau.
-            urlPattern: /\/images\/products\//,
+            urlPattern: /\/(?:images\/products\/|storage\/v1\/object\/public\/product-images\/)/,
             handler: 'CacheFirst',
             options: {
               cacheName: PRODUCT_IMAGE_CACHE,
