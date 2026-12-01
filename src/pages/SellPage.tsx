@@ -1,14 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Mic, Search, X, Filter, Plus, Pencil, ChevronLeft } from 'lucide-react';
-import type { Product, ProductCategory } from '@/types';
+import { Mic, Search, X, Plus, Pencil, ChevronLeft } from 'lucide-react';
+import type { Product } from '@/types';
 import { ProductCard } from '@/components/ProductCard';
-import { colorOf } from '@/lib/colors';
 import { classNames } from '@/lib/format';
 import { usePullToRefresh, PullToRefreshBar } from '@/lib/usePullToRefresh';
 
 interface Props {
   products: Product[];
-  categories: ProductCategory[];
   /** Autorisation "modifier les informations du stock". */
   canEditCatalog: boolean;
   /** Autorisation "ajouter de nouveaux produits". */
@@ -25,12 +23,11 @@ interface Props {
 }
 
 export function SellPage({
-  products, categories, canEditCatalog, canAddProducts,
+  products, canEditCatalog, canAddProducts,
   onSelect, onEdit, onDelete, onNewProduct, onNotify, onRefresh, onBack,
 }: Props) {
   const pull = usePullToRefresh(onRefresh);
   const [query, setQuery] = useState('');
-  const [activeCat, setActiveCat] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   // Mode édition : masqué par défaut, activé par le bouton crayon de l'en-tête.
   const [editMode, setEditMode] = useState(false);
@@ -41,12 +38,8 @@ export function SellPage({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return products.filter((p) => {
-      if (activeCat && p.category_id !== activeCat && p.category?.slug !== activeCat) return false;
-      if (!q) return true;
-      return p.name.toLowerCase().includes(q) || (p.category?.name.toLowerCase().includes(q) ?? false);
-    });
-  }, [products, query, activeCat]);
+    return products.filter((p) => !q || p.name.toLowerCase().includes(q));
+  }, [products, query]);
 
   function toggleVoice() {
     if (!recognitionSupported) return;
@@ -162,36 +155,6 @@ export function SellPage({
             <Mic size={26} className={classNames('h-[26px] w-[26px] sm:h-5 sm:w-5', listening && 'animate-pulse')} />
           </button>
         )}
-      </div>
-
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <button
-          type="button"
-          onClick={() => setActiveCat(null)}
-          className={classNames(
-            'shrink-0 rounded-full px-3.5 py-1.5 text-sm font-bold ring-1 transition',
-            activeCat === null ? 'bg-slate-800 text-white ring-transparent' : 'bg-white text-slate-600 ring-slate-200 hover:ring-slate-300',
-          )}
-        >
-          <Filter size={14} className="mr-1 inline" /> Toutes
-        </button>
-        {categories.map((cat) => {
-          const c = colorOf(cat.color);
-          const active = activeCat === cat.id || activeCat === cat.slug;
-          return (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setActiveCat(active ? null : cat.id)}
-              className={classNames(
-                'shrink-0 rounded-full px-3.5 py-1.5 text-sm font-bold ring-1 transition',
-                active ? classNames(c.bg, 'text-outline text-white ring-transparent') : 'bg-white text-slate-600 ring-slate-200 hover:ring-slate-300',
-              )}
-            >
-              {cat.name}
-            </button>
-          );
-        })}
       </div>
 
       {filtered.length === 0 ? (

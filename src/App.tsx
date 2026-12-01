@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Home, ShoppingCart, History, Crown, Plus, Store as StoreIcon,
-  Check, ArrowRight, LogOut,
+  Check, ArrowRight, LogOut, Package, Receipt,
 } from 'lucide-react';
 import { classNames, formatFCFA, vibrate } from '@/lib/format';
 import { getHostContext, slugFromName, storeUrl, usesPathRouting } from '@/lib/tenant';
@@ -12,7 +12,8 @@ import { SellPage } from '@/pages/SellPage';
 import { HistoryPage } from '@/pages/HistoryPage';
 import { BossPage, type HistoryTab } from '@/pages/BossPage';
 import { EmployeesPage } from '@/pages/EmployeesPage';
-import { StockLegend } from '@/components/StockList';
+import { StockPage } from '@/pages/StockPage';
+import { ExpensesPage } from '@/pages/ExpensesPage';
 import { AddToCartSheet } from '@/components/AddToCartSheet';
 import { CartSheet } from '@/components/CartSheet';
 import { ReceiptSheet } from '@/components/ReceiptSheet';
@@ -31,8 +32,8 @@ import {
 } from '@/lib/supabase';
 import type { CartLine, Product, ProductCategory, ProductSaleUnit, StoreInfo, Sale, ProductInput } from '@/types';
 
-type Tab = 'home' | 'sell' | 'history' | 'boss';
-type BossScreen = 'dashboard' | 'employees';
+type Tab = 'home' | 'sell' | 'history' | 'stock' | 'expenses' | 'boss';
+type BossScreen = 'dashboard' | 'employees' | 'settings';
 
 const DEMO_STORE: StoreInfo = {
   id: 'demo',
@@ -114,6 +115,7 @@ export default function App() {
 
   const [tab, setTab] = useState<Tab>('home');
   const [bossScreen, setBossScreen] = useState<BossScreen>('dashboard');
+  const [creditSalesEnabled, setCreditSalesEnabled] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [store, setStore] = useState<StoreInfo | null>(null);
@@ -138,6 +140,16 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const identityBootstrapStarted = useRef(false);
+  const creditSettingKey = `credit-sales:${store?.id ?? getHostContext().slug ?? 'default'}`;
+
+  useEffect(() => {
+    setCreditSalesEnabled(localStorage.getItem(creditSettingKey) === 'true');
+  }, [creditSettingKey]);
+
+  function updateCreditSalesEnabled(enabled: boolean) {
+    localStorage.setItem(creditSettingKey, String(enabled));
+    setCreditSalesEnabled(enabled);
+  }
 
   const cart = useCart();
   const sellerName = profile.name || (isGerant ? 'Boss' : 'Employé');
@@ -343,13 +355,14 @@ export default function App() {
   // actualisation, retour de veille, retour du réseau…).
   useEffect(() => {
     if (profile.employeeId) return;
-    if (!isSupabaseConfigured || !supabase) return;
+    const client = supabase;
+    if (!isSupabaseConfigured || !client) return;
 
     let cancelled = false;
     const tryLoad = async () => {
       if (cancelled) return;
       try {
-        const { data } = await supabase.auth.getSession();
+        const { data } = await client.auth.getSession();
         if (cancelled || !data.session) return;
         const employee = await getAuthenticatedEmployee();
         if (cancelled || !employee) return;
@@ -502,9 +515,19 @@ export default function App() {
     setCartOpen(true);
   }
 
-  async function handleConfirmSale() {
+  async function handleConfirmSale(details: {
+    finalTotal: number;
+    isCredit: boolean;
+    customerName: string | null;
+    customerPhone: string | null;
+    note: string | null;
+  }) {
     if (paymentSubmitting.current || processing) return;
     if (cart.lines.length === 0) return;
+    if (!Number.isFinite(details.finalTotal) || details.finalTotal < 0) {
+      setSaleError('Le montant final doit être supérieur ou égal à zéro.');
+      return;
+    }
     paymentSubmitting.current = true;
     setProcessing(true);
     setSaleError(null);
@@ -526,9 +549,11 @@ export default function App() {
         storeId: store?.id && store.id !== 'demo' ? store.id : null,
         idempotencyKey,
         items,
-        amountReceived: null,
-        customerName: null,
-        customerPhone: null,
+        finalTotal: details.finalTotal,
+        amountReceived: details.isCredit ? 0 : details.finalTotal,
+        customerName: details.customerName,
+        customerPhone: details.customerPhone,
+        note: details.note,
         createdBy: sellerName,
         actorId: actor.id,
         actorToken: actor.token,
@@ -578,10 +603,11 @@ export default function App() {
         reference: res.reference,
         total: res.total,
         amount_received: res.amount_received,
+        balance_due: details.isCredit ? res.total : 0,
         status: res.status,
-        customer_name: null,
-        customer_phone: null,
-        note: null,
+        customer_name: details.customerName,
+        customer_phone: details.customerPhone,
+        note: details.note,
         created_at: new Date().toISOString(),
         created_by: sellerName,
         cancelled_at: null,
@@ -623,7 +649,7 @@ export default function App() {
       if (p.id !== input.id) return p;
       let units = withUnit(p.sale_units ?? [], p.id, UNIT_GROS, input.price_gros, false);
       units = withUnit(units, p.id, UNIT_DETAIL, input.price_detail, true);
-      return { ...p, name: input.name, image_url: input.image_url ?? p.image_url, image_key: input.image_key ?? p.image_key, stock_qty: input.stock_qty, sale_units: units };
+      return { ...p, name: input.name, image_url: input.image_url ?? p.image_url, image_key: input.image_key ?? p.image_key, stock_qty: input.stock_qty, purchase_price: input.purchase_price, sale_units: units };
     }));
   }
 
@@ -638,6 +664,7 @@ export default function App() {
       image_key: input.image_key ?? null,
       stock_unit: 'unité',
       stock_qty: input.stock_qty,
+      purchase_price: input.purchase_price,
       low_stock_threshold: input.low_stock_threshold,
       is_active: true,
       is_archived: false,
@@ -667,6 +694,7 @@ export default function App() {
           category_id: value.category_id ?? editingProduct.category_id,
           image_url: imageUrl,
           stock_qty: value.stock_qty,
+          purchase_price: value.purchase_price,
           low_stock_threshold: editingProduct.low_stock_threshold,
           price_gros: value.price_gros,
           price_detail: value.price_detail,
@@ -710,6 +738,7 @@ export default function App() {
         category_id: value.category_id,
         image_url: null,
         stock_qty: value.stock_qty,
+        purchase_price: value.purchase_price,
         low_stock_threshold: value.low_stock_threshold,
         price_gros: value.price_gros,
         price_detail: value.price_detail,
@@ -773,6 +802,7 @@ export default function App() {
         // Photo détachée en base : elle sera supprimée du stockage juste après.
         image_url: null,
         stock_qty: target.stock_qty,
+        purchase_price: target.purchase_price ?? null,
         low_stock_threshold: target.low_stock_threshold,
         price_gros: 0,
         price_detail: 0,
@@ -881,9 +911,7 @@ export default function App() {
             online={effectiveOnline}
             loading={loading}
             store={store}
-            products={products}
             productCount={products.length}
-            categoryCount={categories.length}
             cartCount={cartCount}
             pendingCount={offline.pending.length}
             isBoss={isGerant}
@@ -895,7 +923,6 @@ export default function App() {
           loading ? <LoadingBlock /> : (
             <SellPage
               products={products}
-              categories={categories}
               canEditCatalog={canEditCatalog}
               canAddProducts={canAddProducts}
               onSelect={setSelected}
@@ -911,17 +938,40 @@ export default function App() {
           <HistoryPage
             supabaseOnline={effectiveOnline}
             isGerant={isGerant}
+            creditSalesEnabled={creditSalesEnabled}
             actor={actor}
             userName={sellerName}
             onRefresh={refreshAll}
           />
+        ) : tab === 'stock' ? (
+          loading ? <LoadingBlock /> : (
+            <StockPage
+              products={products}
+              storeId={store?.id ?? null}
+              canEditCatalog={canEditCatalog}
+              canAddProducts={canAddProducts}
+              onEdit={openEditProduct}
+              onDelete={setPendingDelete}
+              onNewProduct={openNewProduct}
+              onNotify={notify}
+              onRefresh={refreshAll}
+              onBack={() => go('home')}
+            />
+          )
+        ) : tab === 'expenses' ? (
+          <ExpensesPage supabaseOnline={effectiveOnline} />
         ) : tab === 'boss' ? (
           bossScreen === 'employees' ? (
             <EmployeesPage actor={actor} onBack={() => setBossScreen('dashboard')} onNotify={notify} />
           ) : (
             <BossPage
+              screen={bossScreen}
               supabaseOnline={effectiveOnline}
               onOpenEmployees={() => setBossScreen('employees')}
+              onOpenSettings={() => setBossScreen('settings')}
+              onBack={() => setBossScreen('dashboard')}
+              creditSalesEnabled={creditSalesEnabled}
+              onCreditSalesEnabledChange={updateCreditSalesEnabled}
               products={products}
               storeId={store?.id ?? null}
             />
@@ -957,6 +1007,7 @@ export default function App() {
         total={cart.total}
         processing={processing}
         error={saleError}
+        allowCredits={creditSalesEnabled}
         onClose={() => setCartOpen(false)}
         onSetQty={cart.setQuantity}
         onRemove={cart.remove}
@@ -973,7 +1024,6 @@ export default function App() {
       <ProductEditor
         open={editorOpen}
         product={editingProduct}
-        categories={categories}
         onClose={() => setEditorOpen(false)}
         onSubmit={handleProductSubmit}
       />
@@ -1070,7 +1120,7 @@ function HomeSkeleton() {
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        {Array.from({ length: 2 }).map((_, i) => (
+        {Array.from({ length: 4 }).map((_, i) => (
           <div key={i} className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
             <Skeleton className="h-11 w-11 rounded-xl" />
             <Skeleton className="mt-3 h-4 w-24 rounded" />
@@ -1476,9 +1526,7 @@ interface HomeViewProps {
   online: boolean;
   loading: boolean;
   store: StoreInfo | null;
-  products: Product[];
   productCount: number;
-  categoryCount: number;
   cartCount: number;
   pendingCount: number;
   isBoss: boolean;
@@ -1488,7 +1536,7 @@ interface HomeViewProps {
 }
 
 function HomeView({
-  online, loading, store, products, productCount, categoryCount,
+  online, loading, store, productCount,
   cartCount, pendingCount, isBoss, onGo, onNewSale, onOpenHistory,
 }: HomeViewProps) {
   // Premier chargement : squelette à la place de la page blanche. Dès que les
@@ -1513,28 +1561,19 @@ function HomeView({
         </div>
       </section>
 
-      {/* Colonne 1 : raccourcis */}
-      <div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3 lg:col-span-2">
         <Tile icon={ShoppingCart} title="Vendre" subtitle="Encaisser une vente" color="orange" onClick={() => onGo('sell')} />
         <Tile icon={History} title="Historique" subtitle="Ventes & stock" color="green" onClick={() => onOpenHistory('sales')} />
+        <Tile icon={Package} title="Stock" subtitle="Produits disponibles et épuisés" color="blue" onClick={() => onGo('stock')} />
+        <Tile icon={Receipt} title="Dépenses" subtitle="Enregistrer et consulter les dépenses" color="red" onClick={() => onGo('expenses')} />
       </div>
-      </div>
-
-      {/* Colonne 2 : état du stock + accès Espace Boss */}
-      <div className="space-y-4 lg:flex lg:flex-col lg:justify-center lg:gap-6 lg:space-y-0">
-      {/* Légende des feux tricolores */}
-      <section className="space-y-2 pt-1">
-        <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">État du stock</h2>
-        <StockLegend products={products} storeId={store?.id ?? null} />
-      </section>
 
       {/* Bannière Espace Boss — visible uniquement pour le boss, tout en bas */}
       {isBoss && (
         <button
           type="button"
           onClick={() => onGo('boss')}
-          className="flex w-full items-center gap-3 rounded-3xl bg-gradient-to-r from-violet-500 to-purple-600 p-4 text-left text-white shadow-lg transition hover:opacity-95 active:scale-[0.99]"
+          className="flex w-full items-center gap-3 rounded-3xl bg-gradient-to-r from-violet-500 to-purple-600 p-4 text-left text-white shadow-lg transition hover:opacity-95 active:scale-[0.99] lg:col-span-2"
         >
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20 backdrop-blur">
             <Crown size={26} />
@@ -1546,7 +1585,6 @@ function HomeView({
           <ArrowRight size={22} className="shrink-0" />
         </button>
       )}
-      </div>
     </div>
   );
 }

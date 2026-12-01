@@ -55,6 +55,7 @@ export interface ProductInput {
   image_key?: string | null;
   stock_qty: number | null;
   low_stock_threshold: number;
+  purchase_price: number | null;
   price_gros: number;
   price_detail: number;
   idempotency_key?: string | null;
@@ -91,6 +92,7 @@ export interface Product {
   image_key?: string | null;
   stock_unit: string;
   stock_qty: number | null;
+  purchase_price?: number | null;
   initial_stock_qty?: number | null;
   low_stock_threshold: number;
   is_active: boolean;
@@ -119,6 +121,7 @@ export interface SaleItem {
   line_total: number;
   factor_to_stock: number;
   stock_decrement: number;
+  purchase_unit_cost: number | null;
   restocked: boolean;
 }
 
@@ -127,13 +130,14 @@ export interface SoldStockTotals {
   value: number;
 }
 
-export type SaleStatus = 'paid' | 'cancelled';
+export type SaleStatus = 'paid' | 'partial' | 'cancelled';
 
 export interface Sale {
   id: string;
   reference: string;
   total: number;
   amount_received: number;
+  balance_due: number;
   status: SaleStatus;
   customer_name: string | null;
   customer_phone: string | null;
@@ -174,6 +178,7 @@ export interface RegisterSaleResult {
   reference: string;
   total: number;
   amount_received: number;
+  balance_due?: number;
   status: SaleStatus;
   replayed?: boolean;
   error?: string;
@@ -199,6 +204,7 @@ export interface RegisterSaleInput {
   storeId?: string | null;
   idempotencyKey: string;
   items: Array<{ product_id: string; unit: string; quantity: number; unit_price: number }>;
+  finalTotal?: number;
   amountReceived: number | null;
   customerName?: string | null;
   customerPhone?: string | null;
@@ -207,6 +213,24 @@ export interface RegisterSaleInput {
   /** Identifiants de l'acteur : permet au serveur de refuser un accès retiré. */
   actorId?: string | null;
   actorToken?: string | null;
+}
+
+export interface Expense {
+  id: string;
+  store_id: string;
+  reason: string;
+  amount: number;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface RecordSalePaymentResult {
+  ok: boolean;
+  sale_id?: string;
+  amount_received?: number;
+  balance_due?: number;
+  status?: SaleStatus;
+  error?: string;
 }
 
 export interface PendingOperation {

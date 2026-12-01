@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Sale } from '@/types';
 import type { StoreInfo } from '@/types';
 import { classNames, formatFCFA, formatQty, formatDateTime } from '@/lib/format';
-import { X, Share2, Copy, Check, Printer, Store } from 'lucide-react';
+import { X, Share2, Copy, Check, Printer, Store, Wallet } from 'lucide-react';
 
 interface Props {
   open: boolean;
@@ -30,7 +30,8 @@ function buildReceiptText(sale: Sale, store: StoreInfo | null): string {
   lines.push('------------------------------');
   lines.push(`Total: ${formatFCFA(sale.total)}`);
   lines.push(`Payé: ${formatFCFA(sale.amount_received)}`);
-  lines.push(`Statut: ${sale.status === 'paid' ? 'Payé' : 'Annulé'}`);
+  if (sale.balance_due > 0) lines.push(`Reste dû: ${formatFCFA(sale.balance_due)}`);
+  lines.push(`Statut: ${sale.status === 'cancelled' ? 'Annulé' : sale.balance_due > 0 ? 'À crédit' : 'Payé'}`);
   lines.push('------------------------------');
   lines.push('Merci de votre confiance !');
   return lines.join('\n');
@@ -87,10 +88,10 @@ export function ReceiptSheet({ open, sale, store, onClose, onNewSale }: Props) {
       <div className="relative z-10 flex max-h-[92vh] w-full max-w-md flex-col rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-green-100 text-green-700">
-              <Check size={18} />
+            <div className={classNames('flex h-8 w-8 items-center justify-center rounded-full', sale.balance_due > 0 ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700')}>
+              {sale.balance_due > 0 ? <Wallet size={18} /> : <Check size={18} />}
             </div>
-            <h2 className="text-base font-extrabold text-slate-800">Vente enregistrée</h2>
+            <h2 className="text-base font-extrabold text-slate-800">{sale.balance_due > 0 ? 'Vente enregistrée à crédit' : 'Vente enregistrée'}</h2>
           </div>
           <button
             type="button"
@@ -129,10 +130,11 @@ export function ReceiptSheet({ open, sale, store, onClose, onNewSale }: Props) {
             <hr className="my-2 border-dashed border-slate-300" />
             <div className="flex justify-between"><span>Total</span><b>{formatFCFA(sale.total)}</b></div>
             <div className="flex justify-between"><span>Payé</span><span>{formatFCFA(sale.amount_received)}</span></div>
+            {sale.balance_due > 0 && <div className="flex justify-between"><span>Reste dû</span><span>{formatFCFA(sale.balance_due)}</span></div>}
             <div className="flex justify-between">
               <span>Statut</span>
-              <span className={sale.status === 'paid' ? 'text-green-600 font-bold' : 'text-red-700 font-bold'}>
-                {sale.status === 'paid' ? 'Payé' : 'Annulé'}
+              <span className={sale.status === 'cancelled' ? 'text-slate-500 font-bold' : sale.balance_due > 0 ? 'text-red-700 font-bold' : 'text-green-600 font-bold'}>
+                {sale.status === 'cancelled' ? 'Annulé' : sale.balance_due > 0 ? 'À crédit' : 'Payé'}
               </span>
             </div>
             <hr className="my-2 border-dashed border-slate-300" />

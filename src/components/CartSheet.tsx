@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { CartLine } from '@/types';
 import { classNames, formatFCFA, formatQty, vibrate, playBeep } from '@/lib/format';
 import { colorOf } from '@/lib/colors';
@@ -11,14 +12,53 @@ interface Props {
   total: number;
   processing: boolean;
   error: string | null;
+  allowCredits: boolean;
   onClose: () => void;
   onSetQty: (key: string, qty: number) => void;
   onRemove: (key: string) => void;
-  onConfirm: () => void;
+  onConfirm: (details: {
+    finalTotal: number;
+    isCredit: boolean;
+    customerName: string | null;
+    customerPhone: string | null;
+    note: string | null;
+  }) => void;
   onContinueShopping: () => void;
 }
 
-export function CartSheet({ open, lines, total, processing, error, onClose, onSetQty, onRemove, onConfirm, onContinueShopping }: Props) {
+export function CartSheet({
+  open, lines, total, processing, error, allowCredits, onClose, onSetQty,
+  onRemove, onConfirm, onContinueShopping,
+}: Props) {
+  const [adjustingTotal, setAdjustingTotal] = useState(false);
+  const [finalTotal, setFinalTotal] = useState(total);
+  const [paymentMode, setPaymentMode] = useState<'paid' | 'credit'>('paid');
+  const [creditDialogOpen, setCreditDialogOpen] = useState(false);
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [note, setNote] = useState('');
+  const [creditError, setCreditError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setPaymentMode('paid');
+      setCreditDialogOpen(false);
+      setAdjustingTotal(false);
+      setCustomerName('');
+      setCustomerPhone('');
+      setNote('');
+      setCreditError(null);
+      return;
+    }
+    setFinalTotal(total);
+    setAdjustingTotal(false);
+    setPaymentMode('paid');
+  }, [open, total]);
+
+  useEffect(() => {
+    if (!allowCredits && paymentMode === 'credit') setPaymentMode('paid');
+  }, [allowCredits, paymentMode]);
+
   if (!open) return null;
 
   return (
@@ -38,7 +78,7 @@ export function CartSheet({ open, lines, total, processing, error, onClose, onSe
             <ShoppingCart className="text-orange-600" size={22} />
             <h2 className="text-base font-extrabold text-slate-800">Panier</h2>
             <span className="rounded-full bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-700">
-              {lines.length}
+              {lines.length}J'espère que tu as toujorus eeefeererezedfkl
             </span>
           </div>
           <button
@@ -138,16 +178,65 @@ export function CartSheet({ open, lines, total, processing, error, onClose, onSe
           <div className="border-t border-slate-100 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-600">Total</span>
-              <span className="text-xl font-extrabold text-slate-900">{formatFCFA(total)}</span>
+              <span className="text-xl font-extrabold text-slate-900">{formatFCFA(finalTotal)}</span>
             </div>
+            {!adjustingTotal ? (
+              <button
+                type="button"
+                onClick={() => { setFinalTotal(total); setAdjustingTotal(true); }}
+                className="mb-2 w-full rounded-full bg-orange-500 px-3 py-2 text-xs font-extrabold text-white whitespace-nowrap sm:text-sm"
+              >
+                Effectuer une réduction
+              </button>
+            ) : (
+              <div className="mb-2 flex h-9 items-center justify-between gap-2 rounded-full bg-orange-50 px-1 ring-1 ring-orange-200">
+                <button type="button" onClick={() => setFinalTotal((value) => Math.max(0, value - 500))} aria-label="Réduire le total de 500 F" className="flex h-7 w-8 shrink-0 items-center justify-center rounded-full bg-orange-500 font-extrabold text-white">−</button>
+                <label className="flex min-w-0 flex-1 items-center justify-center gap-1">
+                  <span className="sr-only">Prix de vente final</span>
+                  <input inputMode="numeric" value={String(finalTotal)} onChange={(event) => setFinalTotal(Math.min(total, Number(event.target.value.replace(/\D/g, '')) || 0))} className="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-slate-800 outline-none" />
+                  <span className="shrink-0 text-xs font-bold text-slate-500">F</span>
+                </label>
+                <button type="button" onClick={() => setFinalTotal((value) => Math.min(total, value + 500))} aria-label="Augmenter le total de 500 F" className="flex h-7 w-8 shrink-0 items-center justify-center rounded-full bg-orange-500 font-extrabold text-white">+</button>
+              </div>
+            )}
+            <div className={`mb-3 grid ${allowCredits ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
+              {allowCredits && (
+                <button
+                  type="button"
+                  disabled={finalTotal <= 0}
+                  onClick={() => { setCreditError(null); setCreditDialogOpen(true); }}
+                  className={classNames('rounded-xl px-2 py-2 text-xs font-extrabold sm:text-sm disabled:cursor-not-allowed disabled:opacity-50', paymentMode === 'credit' ? 'bg-red-600 text-white' : 'bg-red-50 text-red-700 ring-1 ring-red-200')}
+                >
+                  À crédit
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPaymentMode('paid')}
+                className={classNames('rounded-xl px-2 py-2 text-xs font-extrabold sm:text-sm', paymentMode === 'paid' ? 'bg-green-600 text-white' : 'bg-green-50 text-green-700 ring-1 ring-green-200')}
+              >
+                Tout payé
+              </button>
+            </div>
+            {paymentMode === 'credit' && (
+              <p className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                Vente à crédit pour {customerName} · {customerPhone}
+              </p>
+            )}
             {error && (
               <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700 ring-1 ring-red-200">
                 {error}
               </p>
             )}
             <button
-              type="button"
-              onClick={onConfirm}
+               type="button"
+              onClick={() => onConfirm({
+                finalTotal,
+                isCredit: paymentMode === 'credit',
+                customerName: paymentMode === 'credit' ? customerName : null,
+                customerPhone: paymentMode === 'credit' ? customerPhone : null,
+                note: paymentMode === 'credit' ? note || null : null,
+              })}
               disabled={processing || lines.length === 0}
               className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-green-500 to-green-600 px-4 py-3.5 text-base font-bold text-white shadow-lg shadow-green-500/20 transition hover:opacity-95 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
             >
@@ -157,6 +246,44 @@ export function CartSheet({ open, lines, total, processing, error, onClose, onSe
           </div>
         )}
       </div>
+      {creditDialogOpen && (
+        <div className="fixed inset-0 z-[60] flex flex-col justify-end sm:items-center sm:justify-center" role="dialog" aria-modal="true" aria-labelledby="credit-title">
+          <button type="button" className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setCreditDialogOpen(false)} aria-label="Fermer" />
+          <div className="relative z-10 w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
+            <div className="flex items-center justify-between">
+              <h2 id="credit-title" className="text-lg font-extrabold text-slate-800">Informations du client</h2>
+              <button type="button" onClick={() => setCreditDialogOpen(false)} className="rounded-full p-2 text-slate-400 hover:bg-slate-100" aria-label="Fermer"><X size={20} /></button>
+            </div>
+            <label className="mt-4 block">
+              <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Nom du client</span>
+              <input value={customerName} onChange={(event) => setCustomerName(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-orange-400" />
+            </label>
+            <label className="mt-3 block">
+              <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Numéro de téléphone</span>
+              <input value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} inputMode="tel" className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-orange-400" />
+            </label>
+            <label className="mt-3 block">
+              <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Note (facultatif)</span>
+              <input value={note} onChange={(event) => setNote(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-orange-400" />
+            </label>
+            {creditError && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">{creditError}</p>}
+            <button
+              type="button"
+              onClick={() => {
+                if (!customerName.trim() || !customerPhone.trim()) {
+                  setCreditError('Le nom et le numéro du client sont obligatoires.');
+                  return;
+                }
+                setPaymentMode('credit');
+                setCreditDialogOpen(false);
+              }}
+              className="mt-4 w-full rounded-2xl bg-red-600 px-4 py-3.5 text-base font-bold text-white"
+            >
+              Valider les informations
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

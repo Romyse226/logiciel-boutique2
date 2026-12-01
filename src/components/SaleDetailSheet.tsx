@@ -8,23 +8,29 @@ interface Props {
   sale: Sale | null;
   onClose: () => void;
   onCancel: (saleId: string, reason: string) => Promise<{ ok: boolean; error?: string }>;
+  onRecordPayment: (saleId: string, amount: number, note: string) => Promise<{ ok: boolean; error?: string }>;
   isGerant: boolean;
   onRefresh?: () => void;
 }
 
-export function SaleDetailSheet({ open, sale, onClose, onCancel, isGerant, onRefresh }: Props) {
+export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment, isGerant, onRefresh }: Props) {
   const [cancelling, setCancelling] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [showCancel, setShowCancel] = useState(false);
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentNote, setPaymentNote] = useState('');
+  const [recordingPayment, setRecordingPayment] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open && sale) {
       setError(null); setShowCancel(false); setCancelReason('');
+      setPaymentAmount(''); setPaymentNote('');
     }
   }, [open, sale]);
 
   const isCancelled = sale?.status === 'cancelled' || !!sale?.cancelled_at;
+  const isCredit = sale?.status === 'partial' || (sale?.balance_due ?? 0) > 0;
 
   const whatsappUrl = useMemo(() => {
     if (!sale) return '';
@@ -39,6 +45,7 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, isGerant, onRef
     lines.push('---');
     lines.push(`Total: ${formatFCFA(sale.total)}`);
     lines.push(`Payé: ${formatFCFA(sale.amount_received)}`);
+    if (sale.balance_due > 0) lines.push(`Reste dû: ${formatFCFA(sale.balance_due)}`);
     const text = encodeURIComponent(lines.join('\n'));
     const phone = sale.customer_phone ? sale.customer_phone.replace(/\D/g, '') : '';
     return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
@@ -60,6 +67,31 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, isGerant, onRef
     }
   }
 
+  async function handleRecordPayment() {
+    if (!sale || recordingPayment) return;
+    const amount = Number(paymentAmount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > sale.balance_due) {
+      setError('Saisis un montant supérieur à zéro et inférieur ou égal au reste dû.');
+      return;
+    }
+    setRecordingPayment(true);
+    setError(null);
+    try {
+      const result = await onRecordPayment(sale.id, amount, paymentNote.trim());
+      if (!result.ok) {
+        setError(result.error ?? 'Le paiement n’a pas été enregistré.');
+        return;
+      }
+      setPaymentAmount('');
+      setPaymentNote('');
+      onRefresh?.();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRecordingPayment(false);
+    }
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex flex-col justify-end sm:items-center sm:justify-center">
       <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={onClose} aria-hidden />
@@ -67,8 +99,8 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, isGerant, onRef
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
           <div className="flex items-center gap-2">
             <span className={classNames('flex h-8 w-8 items-center justify-center rounded-full',
-              isCancelled ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700')}>
-              {isCancelled ? <X size={16} /> : <Check size={16} />}
+              isCancelled || isCredit ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700')}>
+              {isCancelled ? <X size={16} /> : isCredit ? <Wallet size={16} /> : <Check size={16} />}
             </span>
             <h2 className="text-base font-extrabold text-slate-800">{sale.reference}</h2>
           </div>
@@ -105,7 +137,25 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, isGerant, onRef
           <div className="space-y-1 border-t border-dashed border-slate-300 pt-2 text-sm">
             <Row label="Total" value={formatFCFA(sale.total)} />
             <Row label="Payé" value={formatFCFA(sale.amount_received)} />
+            {sale.balance_due > 0 && <Row label="Reste dû" value={formatFCFA(sale.balance_due)} />}
           </div>
+
+          {sale.balance_due > 0 && !isCancelled && (
+            <div className="space-y-2 rounded-xl bg-red-50 p-3 ring-1 ring-red-200">
+              <p className="text-sm font-extrabold text-red-800">Enregistrer un paiement</p>
+              <label className="block">
+                <span className="mb-1 block text-xs font-bold text-red-800">Montant reçu</span>
+                <span className="flex items-center rounded-lg border border-red-200 bg-white">
+                  <input value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="0" className="min-w-0 flex-1 rounded-l-lg bg-transparent px-3 py-2 text-sm outline-none" />
+                  <span className="px-3 text-xs font-bold text-slate-500">F</span>
+                </span>
+              </label>
+              <input value={paymentNote} onChange={(event) => setPaymentNote(event.target.value)} placeholder="Note (facultatif)" className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm outline-none" />
+              <button type="button" disabled={recordingPayment} onClick={() => void handleRecordPayment()} className="w-full rounded-lg bg-red-600 px-3 py-2.5 text-sm font-bold text-white disabled:opacity-50">
+                {recordingPayment ? 'Enregistrement…' : 'Enregistrer le paiement'}
+              </button>
+            </div>
+          )}
 
           {/* Cancel (gerant only) */}
           {isGerant && !isCancelled && (

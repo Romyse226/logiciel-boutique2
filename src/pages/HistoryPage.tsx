@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Sale, StockMovement } from '@/types';
+import type { Expense, Sale, StockMovement } from '@/types';
 import {
-  fetchSales, fetchSaleWithItems, fetchStockMovements, cancelSale, type Actor,
+  fetchSales, fetchSaleWithItems, fetchStockMovements, cancelSale, fetchExpenses, recordSalePayment, type Actor,
 } from '@/lib/supabase';
 import { classNames, formatFCFA, formatQty, formatDateTime } from '@/lib/format';
 import { userMessage } from '@/lib/errors';
@@ -10,14 +10,15 @@ import { SaleDetailSheet } from '@/components/SaleDetailSheet';
 import { SkeletonRow } from '@/components/Skeleton';
 import {
   Check, X, Eye, EyeOff, ChevronRight, FileText, Wrench,
-  ArrowDownCircle, ArrowUpCircle, RotateCcw, ShoppingCart, History,
+  ArrowDownCircle, ArrowUpCircle, RotateCcw, ShoppingCart, History, Wallet, Receipt,
 } from 'lucide-react';
 
-type TabId = 'sales' | 'stock';
+type TabId = 'sales' | 'stock' | 'credits' | 'expenses';
 
 interface Props {
   supabaseOnline: boolean;
   isGerant: boolean;
+  creditSalesEnabled: boolean;
   actor: Actor;
   userName: string;
   /** Tirer vers le bas : synchronise les opérations en attente puis recharge. */
@@ -31,13 +32,14 @@ const REASON_META: Record<string, { label: string; icon: typeof ArrowDownCircle;
   adjustment:   { label: 'Modification de stock', icon: ArrowUpCircle, color: 'text-amber-700 bg-amber-100' },
 };
 
-export function HistoryPage({ supabaseOnline, isGerant, actor, userName, onRefresh }: Props) {
+export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, actor, userName, onRefresh }: Props) {
   /** null = aucune sélection : toute l'activité est affichée, du plus récent au plus ancien. */
   const [tab, setTab] = useState<TabId | null>(null);
   const [hideAmounts, setHideAmounts] = useState(false);
 
   const [sales, setSales] = useState<Sale[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,10 +50,10 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, onRefre
     if (!supabaseOnline) { setLoading(false); return; }
     setLoading(true); setError(null);
     try {
-      const [s, m] = await Promise.all([
-        fetchSales(100), fetchStockMovements(undefined, 200),
+      const [s, m, e] = await Promise.all([
+        fetchSales(100), fetchStockMovements(undefined, 200), fetchExpenses(),
       ]);
-      setSales(s); setMovements(m);
+      setSales(s); setMovements(m); setExpenses(e);
     } catch (e) {
       setError(userMessage(e));
     } finally {
@@ -80,11 +82,13 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, onRefre
     const items: Array<
       | { kind: 'sale'; at: string; sale: Sale }
       | { kind: 'stock'; at: string; movement: StockMovement }
+      | { kind: 'expense'; at: string; expense: Expense }
     > = [];
     for (const s of sales) items.push({ kind: 'sale', at: s.created_at, sale: s });
     for (const m of stockMovements) items.push({ kind: 'stock', at: m.created_at, movement: m });
+    for (const expense of expenses) items.push({ kind: 'expense', at: expense.created_at, expense });
     return items.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-  }, [sales, stockMovements]);
+  }, [sales, stockMovements, expenses]);
 
   async function openDetail(id: string) {
     setDetailOpen(true);
@@ -102,6 +106,15 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, onRefre
     return { ok: true };
   }
 
+  async function handleRecordPayment(saleId: string, amount: number, note: string) {
+    const result = await recordSalePayment(saleId, amount, note || null);
+    if (!result.ok) return { ok: false, error: result.error ?? 'Le paiement n’a pas été enregistré.' };
+    const updated = await fetchSaleWithItems(saleId);
+    if (updated) setOpenSale(updated);
+    await load();
+    return { ok: true };
+  }
+
   /** Libellé produit d'une vente : nom du produit (ou « +N » si plusieurs articles). */
   function productLabel(s: Sale): string {
     const items = s.sale_items ?? [];
@@ -112,18 +125,20 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, onRefre
 
   function renderSale(s: Sale) {
     const cancelled = s.status === 'cancelled' || !!s.cancelled_at;
+    const credit = s.status === 'partial' || s.balance_due > 0;
     return (
       <li key={s.id} className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
         <button type="button" onClick={() => openDetail(s.id)} className="flex w-full items-center gap-3 p-3 text-left">
           <span className={classNames('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
-            cancelled ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700')}>
-            {cancelled ? <X size={20} /> : <Check size={20} />}
+            cancelled || credit ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700')}>
+            {cancelled ? <X size={20} /> : credit ? <Wallet size={20} /> : <Check size={20} />}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-extrabold text-slate-800">{cancelled ? 'Vente annulée' : 'Vente effectuée'}</p>
+            <p className="truncate text-sm font-extrabold text-slate-800">{cancelled ? 'Vente annulée' : credit ? 'Vente à crédit' : 'Vente effectuée'}</p>
             <p className="truncate text-sm font-semibold text-slate-700">{productLabel(s)}</p>
             <p className="text-xs text-slate-500">{formatDateTime(s.created_at)}</p>
             {s.customer_name && <p className="text-xs text-slate-600">Client : {s.customer_name}</p>}
+            {credit && <p className="text-xs font-bold text-red-700">Reste dû : {fmt(s.balance_due)}</p>}
           </div>
           <div className="text-right">
             <p className={classNames('text-sm font-extrabold', cancelled ? 'text-slate-400 line-through' : 'text-slate-900')}>{fmt(s.total)}</p>
@@ -173,13 +188,27 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, onRefre
     );
   }
 
+  function renderExpense(expense: Expense) {
+    return (
+      <li key={expense.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-700"><Receipt size={20} /></span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-extrabold text-slate-800">Dépense · {expense.reason}</p>
+          <p className="text-xs text-slate-500">{formatDateTime(expense.created_at)}</p>
+          <p className="truncate text-sm italic text-slate-800">Effectué par {expense.created_by ?? 'Inconnu'}</p>
+        </div>
+        <p className="shrink-0 text-sm font-extrabold text-red-700">−{fmt(expense.amount)}</p>
+      </li>
+    );
+  }
+
   if (!supabaseOnline) {
     return (
       <div className="space-y-4">
         <PullToRefreshBar distance={pull.distance} refreshing={pull.refreshing} />
         <h1 className="text-2xl font-extrabold text-slate-800">Historique</h1>
         <div className="rounded-2xl bg-yellow-50 p-4 text-sm font-semibold text-yellow-800 ring-1 ring-yellow-200">
-          La connexion au serveur est nécessaire pour afficher les ventes et les modifications de stock.
+          La connexion au serveur est nécessaire pour afficher les ventes, le stock et les dépenses.
         </div>
       </div>
     );
@@ -196,6 +225,16 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, onRefre
       active: 'bg-violet-500 border-violet-500 text-white shadow-lg shadow-violet-500/30',
       idle: 'bg-violet-50 border-violet-200 text-violet-700 hover:bg-violet-100',
     },
+    ...(creditSalesEnabled ? [{
+      id: 'credits' as const, label: 'Crédits', icon: Wallet,
+      active: 'bg-red-500 border-red-500 text-white shadow-lg shadow-red-500/30',
+      idle: 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100',
+    }] : []),
+    {
+      id: 'expenses', label: 'Dépenses', icon: Receipt,
+      active: 'bg-orange-500 border-orange-500 text-white shadow-lg shadow-orange-500/30',
+      idle: 'bg-orange-50 border-orange-200 text-orange-700 hover:bg-orange-100',
+    },
   ];
 
   return (
@@ -210,7 +249,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, onRefre
       </div>
 
       {/* Filtres : re-cliquer retire le filtre */}
-      <div className="grid grid-cols-2 gap-2">
+      <div className={classNames('grid gap-1.5 sm:gap-2', creditSalesEnabled ? 'grid-cols-4' : 'grid-cols-3')}>
         {TABS.map((t) => {
           const Icon = t.icon;
           const active = tab === t.id;
@@ -220,11 +259,11 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, onRefre
               type="button"
               onClick={() => setTab((current) => (current === t.id ? null : t.id))}
               className={classNames(
-                'flex flex-col items-center gap-1 rounded-2xl border-2 px-2 py-3 text-sm font-extrabold leading-tight transition active:scale-95',
+                'flex min-w-0 flex-col items-center gap-1 rounded-2xl border-2 px-1 py-2 text-[10px] font-extrabold leading-tight transition active:scale-95 sm:px-2 sm:py-3 sm:text-xs',
                 active ? classNames(t.active, 'scale-[1.03]') : t.idle,
               )}
             >
-              <Icon size={24} strokeWidth={2.6} />
+              <Icon size={18} strokeWidth={2.6} className="sm:h-5 sm:w-5" />
               <span className="text-center">{t.label}</span>
             </button>
           );
@@ -236,6 +275,12 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, onRefre
       )}
       {tab === 'stock' && (
         <p className="text-sm text-slate-500">{stockMovements.length} mouvement(s) enregistré(s).</p>
+      )}
+      {tab === 'credits' && (
+        <p className="text-sm text-slate-500">{sales.filter((sale) => sale.status === 'partial' || sale.balance_due > 0).length} vente(s) à crédit.</p>
+      )}
+      {tab === 'expenses' && (
+        <p className="text-sm text-slate-500">{expenses.length} dépense(s) enregistrée(s).</p>
       )}
 
       {loading && (
@@ -253,7 +298,8 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, onRefre
           <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             {feed.map((item) =>
               item.kind === 'sale' ? renderSale(item.sale)
-                : renderMovement(item.movement),
+                : item.kind === 'stock' ? renderMovement(item.movement)
+                  : renderExpense(item.expense),
             )}
           </ul>
         )
@@ -276,12 +322,26 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, onRefre
           <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{stockMovements.map(renderMovement)}</ul>
         )
       )}
+      {!loading && tab === 'credits' && (
+        (() => {
+          const credits = sales.filter((sale) => sale.status === 'partial' || sale.balance_due > 0);
+          return credits.length === 0
+            ? <Empty icon={Wallet} text="Aucune vente à crédit pour le moment." />
+            : <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{credits.map(renderSale)}</ul>;
+        })()
+      )}
+      {!loading && tab === 'expenses' && (
+        expenses.length === 0
+          ? <Empty icon={Receipt} text="Aucune dépense enregistrée." />
+          : <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{expenses.map(renderExpense)}</ul>
+      )}
 
       <SaleDetailSheet
         open={detailOpen}
         sale={openSale}
         onClose={() => setDetailOpen(false)}
         onCancel={handleCancel}
+        onRecordPayment={handleRecordPayment}
         isGerant={isGerant}
         onRefresh={load}
       />

@@ -5,6 +5,7 @@ import type {
   RegisterSaleResult, RegisterSaleInput, ArrivalResult, ProductInput, SoldStockTotals,
   Employee, EmployeeStatus,
   CancelSaleResult,
+  Expense, RecordSalePaymentResult,
 } from '@/types';
 
 
@@ -187,7 +188,7 @@ export async function saveProduct(
     };
   }
 
-  const { data, error } = await supabase.rpc('save_product', {
+  const { data, error } = await supabase.rpc('save_product_with_cost', {
     p_actor_id: actor.id,
     p_actor_token: actor.token,
     p_mode: mode,
@@ -200,6 +201,7 @@ export async function saveProduct(
     p_price_gros: input.price_gros,
     p_price_detail: input.price_detail,
     p_idempotency_key: input.idempotency_key ?? null,
+    p_purchase_price: input.purchase_price,
   });
   if (error) return { ok: false, error: error.message };
 
@@ -587,6 +589,59 @@ export async function fetchSales(limit = 100): Promise<Sale[]> {
   return (data ?? []) as unknown as Sale[];
 }
 
+export async function fetchSalesInRange(start: Date, end: Date): Promise<Sale[]> {
+  if (!supabase) return [];
+  const pageSize = 1000;
+  const rows: Sale[] = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from('sales')
+      .select('*, sale_items(*)')
+      .gte('created_at', start.toISOString())
+      .lt('created_at', end.toISOString())
+      .order('created_at', { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    const page = (data ?? []) as unknown as Sale[];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return rows;
+}
+
+export async function fetchExpenses(start?: Date, end?: Date): Promise<Expense[]> {
+  if (!supabase) return [];
+  const pageSize = 1000;
+  const rows: Expense[] = [];
+  for (let offset = 0; ; offset += pageSize) {
+    let query = supabase
+      .from('expenses')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (start) query = query.gte('created_at', start.toISOString());
+    if (end) query = query.lt('created_at', end.toISOString());
+    const { data, error } = await query;
+    if (error) throw error;
+    const page = (data ?? []) as unknown as Expense[];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return rows;
+}
+
+export async function recordExpense(reason: string, amount: number): Promise<Expense> {
+  if (!supabase) throw new Error('Supabase non configuré');
+  const { data, error } = await supabase.rpc('record_expense', {
+    p_reason: reason,
+    p_amount: amount,
+  });
+  if (error) throw error;
+  const result = data as { ok?: boolean; expense?: Expense; error?: string } | null;
+  if (!result?.ok || !result.expense) throw new Error(result?.error ?? 'L’enregistrement de la dépense a échoué.');
+  return result.expense;
+}
+
 export async function fetchSaleWithItems(id: string): Promise<Sale | null> {
   if (!supabase) return null;
   const { data, error } = await supabase
@@ -647,6 +702,7 @@ export async function registerSale(input: RegisterSaleInput): Promise<RegisterSa
     p_store_id: input.storeId ?? null,
     p_idempotency_key: input.idempotencyKey,
     p_items: input.items,
+    p_final_total: input.finalTotal ?? null,
     p_amount_received: input.amountReceived,
     p_customer_name: input.customerName ?? null,
     p_customer_phone: input.customerPhone ?? null,
@@ -663,6 +719,17 @@ export async function registerSale(input: RegisterSaleInput): Promise<RegisterSa
   // Un acteur REFUSÉ (accès révoqué par le boss) n'est jamais contourné :
   // l'erreur remonte telle quelle à l'interface.
   return { ok: false, sale_id: '', reference: '', total: 0, amount_received: 0, status: 'paid', error: error.message };
+}
+
+export async function recordSalePayment(saleId: string, amount: number, note: string | null): Promise<RecordSalePaymentResult> {
+  if (!supabase) return { ok: false, error: 'Supabase non configuré' };
+  const { data, error } = await supabase.rpc('record_sale_payment', {
+    p_sale_id: saleId,
+    p_amount: amount,
+    p_note: note,
+  });
+  if (error) return { ok: false, error: error.message };
+  return data as unknown as RecordSalePaymentResult;
 }
 
 export async function cancelSale(saleId: string, reason: string | null, cancelledBy: string | null, actor: Actor): Promise<CancelSaleResult> {
