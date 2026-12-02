@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Expense, Sale, StockMovement } from '@/types';
+import type { Expense, Sale, SalePayment, StockMovement } from '@/types';
 import {
-  fetchSales, fetchSaleWithItems, fetchStockMovements, cancelSale, fetchExpenses, recordSalePayment, type Actor,
+  fetchSales, fetchSaleWithItems, fetchStockMovements, cancelSale, fetchExpenses, fetchSalePayments, recordSalePayment, type Actor,
 } from '@/lib/supabase';
 import { classNames, formatFCFA, formatQty, formatDateTime } from '@/lib/format';
 import { userMessage } from '@/lib/errors';
@@ -40,6 +40,7 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
   const [sales, setSales] = useState<Sale[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [payments, setPayments] = useState<SalePayment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -50,10 +51,10 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
     if (!supabaseOnline) { setLoading(false); return; }
     setLoading(true); setError(null);
     try {
-      const [s, m, e] = await Promise.all([
-        fetchSales(100), fetchStockMovements(undefined, 200), fetchExpenses(),
+      const [s, m, e, p] = await Promise.all([
+        fetchSales(100), fetchStockMovements(undefined, 200), fetchExpenses(), fetchSalePayments(),
       ]);
-      setSales(s); setMovements(m); setExpenses(e);
+      setSales(s); setMovements(m); setExpenses(e); setPayments(p);
     } catch (e) {
       setError(userMessage(e));
     } finally {
@@ -83,12 +84,14 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
       | { kind: 'sale'; at: string; sale: Sale }
       | { kind: 'stock'; at: string; movement: StockMovement }
       | { kind: 'expense'; at: string; expense: Expense }
+      | { kind: 'payment'; at: string; payment: SalePayment }
     > = [];
     for (const s of sales) items.push({ kind: 'sale', at: s.created_at, sale: s });
     for (const m of stockMovements) items.push({ kind: 'stock', at: m.created_at, movement: m });
     for (const expense of expenses) items.push({ kind: 'expense', at: expense.created_at, expense });
+    for (const payment of payments) items.push({ kind: 'payment', at: payment.created_at, payment });
     return items.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-  }, [sales, stockMovements, expenses]);
+  }, [sales, stockMovements, expenses, payments]);
 
   async function openDetail(id: string) {
     setDetailOpen(true);
@@ -112,6 +115,7 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
     const updated = await fetchSaleWithItems(saleId);
     if (updated) setOpenSale(updated);
     await load();
+    setTab(null);
     return { ok: true };
   }
 
@@ -139,17 +143,12 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
             <p className="truncate text-sm font-extrabold text-slate-800">{cancelled ? 'Vente annulée' : credit ? 'Vente à crédit' : 'Vente effectuée'}</p>
             <p className="truncate text-sm font-semibold text-slate-700">{productLabel(s)}</p>
             <p className="text-xs text-slate-500">{formatDateTime(s.created_at)}</p>
-            {!hideCustomer && s.customer_name && <p className="text-xs text-slate-600">Client : {s.customer_name}</p>}
-            {credit && <p className="text-xs font-bold text-red-700">Reste dû : {fmt(s.balance_due)}</p>}
+            {!hideCustomer && !hasDiscount && s.customer_name && <p className="text-xs text-slate-600">Client : {s.customer_name}</p>}
+            {credit && <p className="text-xs font-bold text-red-700">Reste à payer : {fmt(s.balance_due)}</p>}
           </div>
           <div className="text-right">
-            <p className={classNames('text-sm font-extrabold', cancelled ? 'text-slate-400 line-through' : 'text-slate-900')}>{fmt(hasDiscount ? listTotal : s.total)}</p>
-            {hasDiscount && (
-              <>
-                <p className="text-[10px] font-semibold leading-tight text-slate-500">Payé (réduction)</p>
-                <p className="text-xs font-bold text-green-700">{fmt(s.total)}</p>
-              </>
-            )}
+            <p className={classNames('text-sm font-extrabold', cancelled ? 'text-slate-400 line-through' : hasDiscount ? 'text-red-600' : 'text-slate-900')}>{fmt(s.total)}</p>
+            {hasDiscount && <p className="text-xs font-bold text-red-600 line-through">{fmt(listTotal)}</p>}
           </div>
           <ChevronRight className="shrink-0 text-slate-300" size={18} />
         </button>
@@ -206,6 +205,21 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
           <p className="truncate text-sm italic text-slate-800">Effectué par {expense.created_by ?? 'Inconnu'}</p>
         </div>
         <p className="shrink-0 text-sm font-extrabold text-red-700">−{fmt(expense.amount)}</p>
+      </li>
+    );
+  }
+
+  function renderPayment(payment: SalePayment) {
+    return (
+      <li key={payment.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-green-100 text-green-700"><Wallet size={20} /></span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-extrabold text-slate-800">Encaissement</p>
+          <p className="truncate text-sm font-semibold text-slate-700">Vente {payment.sale?.reference ?? 'enregistrée'}</p>
+          <p className="text-xs text-slate-500">{formatDateTime(payment.created_at)}</p>
+          <p className="truncate text-sm italic text-slate-800">Effectué par {payment.created_by ?? 'Inconnu'}</p>
+        </div>
+        <p className="shrink-0 text-sm font-extrabold text-green-700">+{fmt(payment.amount)}</p>
       </li>
     );
   }
@@ -307,7 +321,8 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
             {feed.map((item) =>
               item.kind === 'sale' ? renderSale(item.sale)
                 : item.kind === 'stock' ? renderMovement(item.movement)
-                  : renderExpense(item.expense),
+                  : item.kind === 'payment' ? renderPayment(item.payment)
+                    : renderExpense(item.expense),
             )}
           </ul>
         )

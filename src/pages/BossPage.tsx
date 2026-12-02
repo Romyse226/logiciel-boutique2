@@ -191,10 +191,10 @@ export function BossPage({
 
       {/* Indicateurs de vente */}
       <div className="grid grid-cols-2 gap-3">
-        <Kpi icon={Coins} color="bg-green-500" label="Ventes effectuées" description="Total encaissé sur la période, dépenses déduites." value={formatFCFA(salesTotal)} loading={loading} />
-        <Kpi icon={Coins} color="bg-violet-500" label="Bénéfice" description="Marge nette après déduction des coûts et dépenses." value={profit.complete ? formatFCFA(netProfit) : '—'} loading={loading} />
-        <Kpi icon={Package} color="bg-blue-500" label="Valeur du stock" description="Valeur actuelle de vente du stock restant." value={remaining.priced ? formatFCFA(remaining.value) : '—'} loading={false} />
-        <Kpi icon={ShoppingCart} color="bg-orange-500" label="Nombre de ventes" description="Nombre de ventes enregistrées sur la période." value={String(countTotal)} loading={loading} />
+        <Kpi icon={Coins} color="bg-green-500" background="bg-green-50/70 ring-green-100" label="Ventes effectuées" value={formatFCFA(salesTotal)} loading={loading} />
+        <Kpi icon={Coins} color="bg-violet-500" background="bg-violet-50/70 ring-violet-100" label="Bénéfice" value={profit.complete ? formatFCFA(netProfit) : '—'} loading={loading} />
+        <Kpi icon={Package} color="bg-blue-500" background="bg-blue-50/70 ring-blue-100" label="Stock restant" value={remaining.priced ? formatFCFA(remaining.value) : '—'} loading={false} />
+        <Kpi icon={ShoppingCart} color="bg-orange-500" background="bg-orange-50/70 ring-orange-100" label="Nombre de ventes" value={String(countTotal)} loading={loading} />
       </div>
 
       {!supabaseOnline && (
@@ -213,11 +213,11 @@ export function BossPage({
   );
 }
 
-function Kpi({ icon: Icon, color, label, description, value, loading }: {
-  icon: typeof Coins; color: string; label: string; description: string; value: string; loading: boolean;
+function Kpi({ icon: Icon, color, background, label, value, loading }: {
+  icon: typeof Coins; color: string; background: string; label: string; value: string; loading: boolean;
 }) {
   return (
-    <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+    <div className={classNames('rounded-2xl p-4 shadow-sm ring-1', background)}>
       <span className={classNames('inline-flex rounded-xl p-2 text-white shadow-sm', color)}>
         <Icon size={20} />
       </span>
@@ -227,7 +227,6 @@ function Kpi({ icon: Icon, color, label, description, value, loading }: {
       ) : (
         <p className="mt-0.5 text-xl font-extrabold text-slate-800">{value}</p>
       )}
-      <p className="mt-1 text-[11px] leading-snug text-slate-500">{description}</p>
     </div>
   );
 }

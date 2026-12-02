@@ -1802,10 +1802,10 @@ function HomeView({
       </section>
 
       <div className="grid grid-cols-2 gap-3 lg:col-span-2">
-        <Tile icon={ShoppingCart} title="Vendre" subtitle="Encaisser une vente" color="orange" onClick={() => onGo('sell')} />
-        <Tile icon={History} title="Historique" subtitle="Ventes & stock" color="green" onClick={() => onOpenHistory('sales')} />
-        <Tile icon={Package} title="Stock" subtitle="Produits disponibles et épuisés" color="blue" onClick={() => onGo('stock')} />
-        <Tile icon={Receipt} title="Dépenses" subtitle="Enregistrer et consulter les dépenses" color="red" onClick={() => onGo('expenses')} />
+        <Tile icon={ShoppingCart} title="Vendre" color="orange" onClick={() => onGo('sell')} />
+        <Tile icon={History} title="Historique" color="green" onClick={() => onOpenHistory('sales')} />
+        <Tile icon={Package} title="Stock"  color="blue" onClick={() => onGo('stock')} />
+        <Tile icon={Receipt} title="Dépenses" color="red" onClick={() => onGo('expenses')} />
       </div>
 
       {/* Bannière Espace Boss — visible uniquement pour le boss, tout en bas */}
@@ -1833,7 +1833,7 @@ import type { LucideIcon } from 'lucide-react';
 import { colorOf } from '@/lib/colors';
 
 function Tile({ icon: Icon, title, subtitle, color, onClick }: {
-  icon: LucideIcon; title: string; subtitle: string; color: string; onClick: () => void;
+  icon: LucideIcon; title: string; subtitle?: string; color: string; onClick: () => void;
 }) {
   const c = colorOf(color);
   const iconBackground = color === 'orange' ? 'bg-[#f97316]' : c.bg;
@@ -1844,7 +1844,7 @@ function Tile({ icon: Icon, title, subtitle, color, onClick }: {
       </span>
       <div>
         <p className="text-base font-extrabold text-slate-800">{title}</p>
-        <p className="text-xs text-slate-500">{subtitle}</p>
+        {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
       </div>
     </button>
   );

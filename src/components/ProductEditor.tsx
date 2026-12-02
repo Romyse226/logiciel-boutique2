@@ -163,11 +163,12 @@ export function ProductEditor({ open, product, onClose, onSubmit }: Props) {
           </Field>
 
           <div className="grid grid-cols-2 gap-3">
-            <PriceField label="Prix d'achat" description="Coût d'achat par unité de stock." value={purchasePrice} onChange={setPurchasePrice} />
-            <PriceField label="Prix de gros" description="Tarif appliqué pour une vente en gros." value={priceGros} onChange={setPriceGros} />
+            <PriceField label="Prix d'achat" description="(Pas obligatoire) Pour suivre vos bénéfices" value={purchasePrice} onChange={setPurchasePrice} />
+            <PriceField label="Prix de gros" description="(Pas obligatoire) Si vous vendez aussi en gros" value={priceGros} onChange={setPriceGros} />
           </div>
-          <PriceField label="Prix détail" description="Tarif appliqué pour une vente au détail." value={priceDetail} onChange={setPriceDetail} subtle />
-          <p className="-mt-2 text-xs text-slate-500">Renseigne un prix de gros, un prix de détail, ou les deux.</p>
+          <PriceField label="Prix normal (Prix de détail)" description="(Recommandé) Pour éffectuer les ventes normales au prix de détail"
+           value={priceDetail} onChange={setPriceDetail} subtle />
+          <p className="-mt-2 text-xs text-slate-500">.</p>
 
           <Field label={isEdit ? 'Nouveau Stock' : 'Stock actuel'}>
             <input inputMode="numeric" value={stockQty} onChange={(e) => setStockQty(digitsOnly(e.target.value))} placeholder="0" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-orange-400" />

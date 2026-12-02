@@ -230,6 +230,17 @@ export interface Expense {
   created_at: string;
 }
 
+export interface SalePayment {
+  id: string;
+  sale_id: string;
+  amount: number;
+  method: string;
+  note: string | null;
+  created_by: string | null;
+  created_at: string;
+  sale?: { reference: string } | null;
+}
+
 export interface RecordSalePaymentResult {
   ok: boolean;
   sale_id?: string;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Sale } from '@/types';
 import { classNames, formatFCFA, formatDateTime } from '@/lib/format';
 import { saleHasDiscount, saleItemBaseLineTotal, saleItemBaseUnitPrice } from '@/lib/salePricing';
@@ -18,6 +18,7 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
   const [cancelling, setCancelling] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [showCancel, setShowCancel] = useState(false);
+  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentNote, setPaymentNote] = useState('');
   const [recordingPayment, setRecordingPayment] = useState(false);
@@ -26,38 +27,13 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
   useEffect(() => {
     if (open && sale) {
       setError(null); setShowCancel(false); setCancelReason('');
-      setPaymentAmount(''); setPaymentNote('');
+      setPaymentDialogOpen(false); setPaymentAmount(''); setPaymentNote('');
     }
   }, [open, sale]);
 
   const isCancelled = sale?.status === 'cancelled' || !!sale?.cancelled_at;
   const isCredit = sale?.status === 'partial' || (sale?.balance_due ?? 0) > 0;
   const hasDiscount = !!sale && !isCancelled && saleHasDiscount(sale);
-
-  const whatsappUrl = useMemo(() => {
-    if (!sale) return '';
-    const lines: string[] = [];
-    lines.push(`Reçu: ${sale.reference}`);
-    lines.push(`Date: ${formatDateTime(sale.created_at)}`);
-    if (sale.customer_name) lines.push(`Client: ${sale.customer_name}`);
-    lines.push('---');
-    const hasDiscount = sale.status !== 'cancelled' && !sale.cancelled_at && saleHasDiscount(sale);
-    for (const it of sale.sale_items ?? []) {
-      const unitPrice = hasDiscount ? saleItemBaseUnitPrice(it) : it.unit_price;
-      const lineTotal = hasDiscount ? saleItemBaseLineTotal(it) : it.line_total;
-      lines.push(unitPrice == null || lineTotal == null
-        ? `- ${it.product_name}: ${it.quantity} ${it.unit} — prix de base non archivé`
-        : `- ${it.product_name}: ${it.quantity} ${it.unit} × ${formatFCFA(unitPrice)} = ${formatFCFA(lineTotal)}`);
-    }
-    lines.push('---');
-    lines.push(`Total: ${formatFCFA(hasDiscount ? sale.list_total ?? sale.total : sale.total)}`);
-    if (hasDiscount) lines.push(`Payé (réduction): ${formatFCFA(sale.total)}`);
-    lines.push(`Payé: ${formatFCFA(sale.amount_received)}`);
-    if (sale.balance_due > 0) lines.push(`Reste dû: ${formatFCFA(sale.balance_due)}`);
-    const text = encodeURIComponent(lines.join('\n'));
-    const phone = sale.customer_phone ? sale.customer_phone.replace(/\D/g, '') : '';
-    return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
-  }, [sale]);
 
   if (!open || !sale) return null;
 
@@ -79,7 +55,7 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
     if (!sale || recordingPayment) return;
     const amount = Number(paymentAmount);
     if (!Number.isFinite(amount) || amount <= 0 || amount > sale.balance_due) {
-      setError('Saisis un montant supérieur à zéro et inférieur ou égal au reste dû.');
+      setError('Saisis un montant supérieur à zéro et inférieur ou égal au reste à payer.');
       return;
     }
     setRecordingPayment(true);
@@ -92,6 +68,7 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
       }
       setPaymentAmount('');
       setPaymentNote('');
+      setPaymentDialogOpen(false);
       onRefresh?.();
     } catch (e) {
       setError((e as Error).message);
@@ -152,25 +129,19 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
           </div>
 
           <div className="space-y-1 border-t border-dashed border-slate-300 pt-2 text-sm">
-            <Row label="Total" value={formatFCFA(hasDiscount ? sale.list_total ?? sale.total : sale.total)} />
-            {hasDiscount && <Row label="Payé (réduction)" value={formatFCFA(sale.total)} />}
+            <Row label="Total" value={formatFCFA(sale.total)} />
             <Row label="Payé" value={formatFCFA(sale.amount_received)} />
-            {sale.balance_due > 0 && <Row label="Reste dû" value={formatFCFA(sale.balance_due)} />}
+            {sale.balance_due > 0 && <Row label="Reste à payer" value={formatFCFA(sale.balance_due)} />}
           </div>
 
           {sale.balance_due > 0 && !isCancelled && (
-            <div className="space-y-2 rounded-xl bg-red-50 p-3 ring-1 ring-red-200">
-              <p className="text-sm font-extrabold text-red-800">Enregistrer un paiement</p>
-              <label className="block">
-                <span className="mb-1 block text-xs font-bold text-red-800">Montant reçu</span>
-                <span className="flex items-center rounded-lg border border-red-200 bg-white">
-                  <input value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="0" className="min-w-0 flex-1 rounded-l-lg bg-transparent px-3 py-2 text-sm outline-none" />
-                  <span className="px-3 text-xs font-bold text-slate-500">F</span>
-                </span>
-              </label>
-              <input value={paymentNote} onChange={(event) => setPaymentNote(event.target.value)} placeholder="Note (facultatif)" className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm outline-none" />
-              <button type="button" disabled={recordingPayment} onClick={() => void handleRecordPayment()} className="w-full rounded-lg bg-red-600 px-3 py-2.5 text-sm font-bold text-white disabled:opacity-50">
-                {recordingPayment ? 'Enregistrement…' : 'Enregistrer le paiement'}
+            <div>
+              <button
+                type="button"
+                onClick={() => { setError(null); setPaymentAmount(''); setPaymentNote(''); setPaymentDialogOpen(true); }}
+                className="w-full rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-red-700"
+              >
+                Encaisser un paiement
               </button>
             </div>
           )}
@@ -197,15 +168,63 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
             </div>
           )}
 
-          {error && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700 ring-1 ring-red-200">{error}</p>}
-        </div>
-
-        <div className="border-t border-slate-100 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-          <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] px-4 py-3.5 text-base font-bold text-white shadow-lg shadow-green-500/20 transition hover:opacity-95 active:scale-[0.99]">
-            <Wallet size={20} /> Envoyer le reçu sur WhatsApp
-          </a>
+          {error && !paymentDialogOpen && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700 ring-1 ring-red-200">{error}</p>}
         </div>
       </div>
+      {paymentDialogOpen && (
+        <div className="fixed inset-0 z-[60] flex flex-col justify-end sm:items-center sm:justify-center" role="dialog" aria-modal="true" aria-labelledby="payment-title">
+          <button
+            type="button"
+            className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"
+            onClick={() => { if (!recordingPayment) setPaymentDialogOpen(false); }}
+            aria-label="Fermer"
+          />
+          <form
+            onSubmit={(event) => { event.preventDefault(); void handleRecordPayment(); }}
+            className="relative z-10 w-full max-w-md space-y-3 rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="payment-title" className="text-lg font-extrabold text-slate-800">Encaisser un paiement</h2>
+              <button
+                type="button"
+                onClick={() => { if (!recordingPayment) setPaymentDialogOpen(false); }}
+                disabled={recordingPayment}
+                className="rounded-full p-2 text-slate-400 hover:bg-slate-100 disabled:opacity-50"
+                aria-label="Fermer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-800">
+              Reste à payer : {formatFCFA(sale.balance_due)}
+            </p>
+            <label className="block">
+              <span className="mb-1 block text-xs font-bold text-slate-600">Montant reçu</span>
+              <span className="flex items-center rounded-lg border border-slate-200 bg-white">
+                <input
+                  autoFocus
+                  value={paymentAmount}
+                  onChange={(event) => setPaymentAmount(event.target.value.replace(/\D/g, ''))}
+                  inputMode="numeric"
+                  placeholder="0"
+                  className="min-w-0 flex-1 rounded-l-lg bg-transparent px-3 py-2.5 text-sm outline-none"
+                />
+                <span className="px-3 text-xs font-bold text-slate-500">F</span>
+              </span>
+            </label>
+            <input
+              value={paymentNote}
+              onChange={(event) => setPaymentNote(event.target.value)}
+              placeholder="Note (facultatif)"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-slate-400"
+            />
+            {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
+            <button type="submit" disabled={recordingPayment} className="w-full rounded-xl bg-green-600 px-3 py-3 text-sm font-bold text-white disabled:opacity-50">
+              {recordingPayment ? 'Enregistrement…' : 'Enregistrer l’encaissement'}
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

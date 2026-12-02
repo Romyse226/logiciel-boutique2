@@ -6,7 +6,7 @@ import type {
   RegisterSaleResult, RegisterSaleInput, ArrivalResult, ProductInput, SoldStockTotals,
   Employee, EmployeeStatus,
   CancelSaleResult,
-  Expense, RecordSalePaymentResult,
+  Expense, SalePayment, RecordSalePaymentResult,
 } from '@/types';
 
 
@@ -756,6 +756,24 @@ export async function fetchExpenses(start?: Date, end?: Date): Promise<Expense[]
     const { data, error } = await query;
     if (error) throw error;
     const page = (data ?? []) as unknown as Expense[];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return rows;
+}
+
+export async function fetchSalePayments(): Promise<SalePayment[]> {
+  if (!supabase) return [];
+  const pageSize = 1000;
+  const rows: SalePayment[] = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from('sale_payments')
+      .select('*, sale:sales!inner(reference)')
+      .order('created_at', { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    const page = (data ?? []) as unknown as SalePayment[];
     rows.push(...page);
     if (page.length < pageSize) break;
   }
