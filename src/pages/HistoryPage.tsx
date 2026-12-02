@@ -142,6 +142,9 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
           </div>
           <div className="text-right">
             <p className={classNames('text-sm font-extrabold', cancelled ? 'text-slate-400 line-through' : 'text-slate-900')}>{fmt(s.total)}</p>
+            {(s.list_total ?? s.total) > s.total && (
+              <p className="text-xs font-bold text-red-600 line-through">{fmt(s.list_total ?? s.total)}</p>
+            )}
           </div>
           <ChevronRight className="shrink-0 text-slate-300" size={18} />
         </button>

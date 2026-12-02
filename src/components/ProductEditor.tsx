@@ -166,7 +166,7 @@ export function ProductEditor({ open, product, onClose, onSubmit }: Props) {
             <PriceField label="Prix d'achat" description="Coût d'achat par unité de stock." value={purchasePrice} onChange={setPurchasePrice} />
             <PriceField label="Prix de gros" description="Tarif appliqué pour une vente en gros." value={priceGros} onChange={setPriceGros} />
           </div>
-          <PriceField label="Prix détail" description="Tarif appliqué pour une vente au détail." value={priceDetail} onChange={setPriceDetail} />
+          <PriceField label="Prix détail" description="Tarif appliqué pour une vente au détail." value={priceDetail} onChange={setPriceDetail} subtle />
           <p className="-mt-2 text-xs text-slate-500">Renseigne un prix de gros, un prix de détail, ou les deux.</p>
 
           <Field label={isEdit ? 'Nouveau Stock' : 'Stock actuel'}>
@@ -203,23 +203,24 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 /** Champ de prix avec suffixe « F » purement visuel (jamais enregistré). */
-function PriceField({ label, description, value, onChange }: {
+function PriceField({ label, description, value, onChange, subtle = false }: {
   label: string;
   description: string;
   value: string;
   onChange: (v: string) => void;
+  subtle?: boolean;
 }) {
   return (
     <div>
       <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">{label}</span>
-      <div className="flex items-center rounded-xl border border-slate-200 focus-within:border-orange-400">
+      <div className={classNames('flex items-center rounded-xl border border-slate-200', subtle ? 'bg-slate-50 focus-within:border-slate-400' : 'focus-within:border-orange-400')}>
         <input
           inputMode="numeric"
           value={value}
           onChange={(e) => onChange(digitsOnly(e.target.value))}
           placeholder="0"
           aria-label={`${label} en FCFA`}
-          className="min-w-0 flex-1 rounded-l-xl bg-transparent px-2 py-2.5 text-sm outline-none"
+          className={classNames('min-w-0 flex-1 rounded-l-xl bg-transparent px-2 py-2.5 text-sm outline-none', subtle && 'text-slate-700')}
         />
         <span className="pl-1 pr-3 text-sm font-bold text-slate-500" aria-hidden>F</span>
       </div>

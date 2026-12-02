@@ -1207,7 +1207,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setCartOpen(true)}
-          className="fixed bottom-24 right-4 z-20 flex items-center gap-2 rounded-full bg-orange-500 px-5 py-3.5 font-bold text-white shadow-xl shadow-orange-500/30 transition hover:bg-orange-600 active:scale-95 sm:bottom-28"
+          className="fixed bottom-28 right-4 z-20 flex items-center gap-2 rounded-full bg-orange-500 px-5 py-3.5 font-bold text-white shadow-xl shadow-orange-500/30 transition hover:bg-orange-600 active:scale-95 sm:right-6 sm:bottom-28"
         >
           <ShoppingCart size={20} />
           <span>{cartCount} article{cartCount > 1 ? 's' : ''}</span>

@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import type { Product } from '@/types';
-import { ProductCard } from '@/components/ProductCard';
 import { ProductStockDetailSheet } from '@/components/ProductStockDetailSheet';
+import { ProductImage } from '@/components/ProductImage';
 import { STOCK_KINDS, productsOfKind, type StockKind } from '@/components/StockList';
-import { classNames, vibrate } from '@/lib/format';
+import { classNames, formatFCFA, formatQty, vibrate } from '@/lib/format';
+import { pricesOf, STOCK_DOT, STOCK_LABEL, stockState } from '@/lib/product';
 import { usePullToRefresh, PullToRefreshBar } from '@/lib/usePullToRefresh';
-import { ChevronLeft, Pencil, Plus, Search } from 'lucide-react';
+import { ChevronLeft, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 
 interface Props {
   products: Product[];
@@ -76,20 +77,62 @@ export function StockPage({
       {filtered.length === 0 ? (
         <p className="rounded-2xl bg-white p-8 text-center text-sm text-slate-500 ring-1 ring-slate-200">Aucun produit dans cette liste.</p>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
-          {filtered.map((product) => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              onSelect={setSelectedProduct}
-              onEdit={onEdit}
-              onDelete={onDelete}
-              canEdit={canEditCatalog}
-              onDenied={() => onNotify('Demande au boss de t’autoriser avant d’effectuer cette action')}
-              editMode={editMode}
-            />
-          ))}
-        </div>
+        <ul className="space-y-2">
+          {filtered.map((product) => {
+            const { gros, detail } = pricesOf(product);
+            const stock = stockState(product);
+            return (
+              <li key={product.id} className="flex items-center gap-2 rounded-2xl bg-white p-2 ring-1 ring-slate-200">
+                <button
+                  type="button"
+                  onClick={() => { if (!editMode) setSelectedProduct(product); }}
+                  disabled={editMode}
+                  className={classNames('flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left', !editMode && 'hover:bg-slate-50')}
+                >
+                  <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-100 ring-1 ring-slate-200">
+                    <ProductImage
+                      product={product}
+                      iconSize={24}
+                      rounded="xl"
+                      className="flex h-full w-full items-center justify-center"
+                      imgClassName="h-full w-full object-contain"
+                      sizes="48px"
+                    />
+                    <span className={classNames('absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white', STOCK_DOT[stock])} title={STOCK_LABEL[stock]} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-bold text-slate-800">{product.name}</span>
+                    <span className="block truncate text-xs font-semibold text-slate-500">Stock : {formatQty(product.stock_qty ?? 0)}</span>
+                  </span>
+                  <span className="shrink-0 text-right">
+                    {gros > 0 && <span className="block text-xs font-bold text-slate-600">Gros {formatFCFA(gros)}</span>}
+                    {detail > 0 && <span className="block text-xs font-bold text-slate-600">Détail {formatFCFA(detail)}</span>}
+                  </span>
+                </button>
+                {editMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => (canEditCatalog ? onEdit(product) : onNotify('Demande au boss de t’autoriser avant d’effectuer cette action'))}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-700 ring-1 ring-slate-200"
+                      aria-label="Modifier le produit"
+                    >
+                      <Pencil size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => (canEditCatalog ? onDelete(product) : onNotify('Demande au boss de t’autoriser avant d’effectuer cette action'))}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600 ring-1 ring-red-200"
+                      aria-label="Supprimer le produit"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
 
       {selectedProduct && (

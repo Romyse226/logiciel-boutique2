@@ -139,6 +139,7 @@ export interface Sale {
   id: string;
   reference: string;
   total: number;
+  list_total?: number;
   amount_received: number;
   balance_due: number;
   status: SaleStatus;

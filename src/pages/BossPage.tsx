@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Product, Sale, SoldStockTotals } from '@/types';
-import { fetchExpenses, fetchSalesInRange, fetchSoldStockTotals } from '@/lib/supabase';
+import type { Product, Sale } from '@/types';
+import { fetchExpenses, fetchSalesInRange } from '@/lib/supabase';
 import { userMessage } from '@/lib/errors';
 import { classNames, formatFCFA, formatQty, vibrate } from '@/lib/format';
 import { isDetailUnit, isGrosUnit } from '@/lib/product';
@@ -62,7 +62,6 @@ export function BossPage({
   const [period, setPeriod] = useState<Period>('today');
   const [sales, setSales] = useState<Sale[]>([]);
   const [expenses, setExpenses] = useState<Awaited<ReturnType<typeof fetchExpenses>>>([]);
-  const [sold, setSold] = useState<SoldStockTotals>({ quantity: 0, value: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,14 +70,12 @@ export function BossPage({
     setLoading(true); setError(null);
     try {
       const { start, end } = periodRange(period);
-      const [saleRows, expenseRows, soldTotals] = await Promise.all([
+      const [saleRows, expenseRows] = await Promise.all([
         fetchSalesInRange(start, end),
         fetchExpenses(start, end),
-        fetchSoldStockTotals(storeId),
       ]);
       setSales(saleRows);
       setExpenses(expenseRows);
-      setSold(soldTotals);
     } catch (e) {
       setError(userMessage(e));
     } finally {
@@ -100,11 +97,30 @@ export function BossPage({
     });
   }, [sales, period]);
 
+  const remaining = products.reduce((totals, product) => {
+    if (product.store_id != null && product.store_id !== storeId) return totals;
+    const quantity = Number(product.stock_qty);
+    if (!Number.isFinite(quantity) || quantity <= 0) return totals;
+    totals.quantity += quantity;
+
+    const units = product.sale_units ?? [];
+    const detail = units.find((unit) => isDetailUnit(unit.unit) && unit.price > 0);
+    const gros = units.find((unit) => isGrosUnit(unit.unit) && unit.price > 0);
+    const unit = detail ?? gros;
+    if (!unit || !Number.isFinite(unit.factor_to_stock) || unit.factor_to_stock <= 0) {
+      totals.priced = false;
+      return totals;
+    }
+
+    totals.value += quantity * unit.price / unit.factor_to_stock;
+    return totals;
+  }, { quantity: 0, value: 0, priced: true });
+
   const expensesTotal = expenses.reduce((sum, expense) => sum + expense.amount, 0);
   const paidSalesTotal = inRange
     .filter((sale) => sale.status === 'paid' && !sale.cancelled_at)
     .reduce((sum, sale) => sum + sale.total, 0);
-  const salesTotal = paidSalesTotal - expensesTotal;
+  const salesTotal = paidSalesTotal;
   const countTotal = inRange.filter((sale) => sale.status !== 'cancelled' && !sale.cancelled_at).length;
   const profit = inRange
     .filter((sale) => sale.status !== 'cancelled' && !sale.cancelled_at)
@@ -118,17 +134,6 @@ export function BossPage({
       }
       return result;
     }, { value: 0, complete: true });
-  const stockValue = products.reduce((result, product) => {
-    if (product.store_id != null && product.store_id !== storeId) return result;
-    const quantity = Number(product.stock_qty);
-    if (!Number.isFinite(quantity) || quantity <= 0) return result;
-    if (product.purchase_price == null) {
-      result.complete = false;
-    } else {
-      result.value += quantity * product.purchase_price;
-    }
-    return result;
-  }, { value: 0, complete: true });
   const netProfit = profit.value - expensesTotal;
 
   if (screen === 'settings') {
@@ -156,25 +161,6 @@ export function BossPage({
       </div>
     );
   }
-  const remaining = products.reduce((totals, product) => {
-    if (product.store_id != null && product.store_id !== storeId) return totals;
-    const quantity = Number(product.stock_qty);
-    if (!Number.isFinite(quantity) || quantity <= 0) return totals;
-    totals.quantity += quantity;
-
-    const units = product.sale_units ?? [];
-    const detail = units.find((unit) => isDetailUnit(unit.unit) && unit.price > 0);
-    const gros = units.find((unit) => isGrosUnit(unit.unit) && unit.price > 0);
-    const unit = detail ?? gros;
-    if (!unit || !Number.isFinite(unit.factor_to_stock) || unit.factor_to_stock <= 0) {
-      totals.priced = false;
-      return totals;
-    }
-
-    totals.value += quantity * unit.price / unit.factor_to_stock;
-    return totals;
-  }, { quantity: 0, value: 0, priced: true });
-
   return (
     <div className="space-y-4">
       <PullToRefreshBar distance={pull.distance} refreshing={pull.refreshing} />
@@ -205,16 +191,10 @@ export function BossPage({
 
       {/* Indicateurs de vente */}
       <div className="grid grid-cols-2 gap-3">
-        <Kpi icon={Coins} color="bg-green-500" label="Ventes effectuées" description="Total encaissé sur la période, dépenses déduites." value={formatFCFA(salesTotal)} loading={loading} />
+        <Kpi icon={Coins} color="bg-green-500" label="Ventes effectuées" description="Total encaissé sur la période." value={formatFCFA(salesTotal)} loading={loading} />
         <Kpi icon={Coins} color="bg-violet-500" label="Bénéfice" description="Marge nette après déduction des coûts et dépenses." value={profit.complete ? formatFCFA(netProfit) : '—'} loading={loading} />
-        <Kpi icon={Package} color="bg-blue-500" label="Valeur du stock" description="Valeur d'achat de la marchandise disponible." value={stockValue.complete ? formatFCFA(stockValue.value) : '—'} loading={loading} />
+        <Kpi icon={Package} color="bg-blue-500" label="Valeur du stock" description="Valeur actuelle de vente du stock restant." value={remaining.priced ? formatFCFA(remaining.value) : '—'} loading={false} />
         <Kpi icon={ShoppingCart} color="bg-orange-500" label="Nombre de ventes" description="Nombre de ventes enregistrées sur la période." value={String(countTotal)} loading={loading} />
-        <div className="col-span-2 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-          <div className="grid grid-cols-2 gap-3">
-            <StockSummary icon={ShoppingCart} color="bg-green-500" label="Stock vendu" quantity={sold.quantity} value={sold.value} loading={loading} />
-            <StockSummary icon={Package} color="bg-blue-500" label="Stock restant" quantity={remaining.quantity} value={remaining.priced ? remaining.value : null} loading={loading} />
-          </div>
-        </div>
       </div>
 
       {!supabaseOnline && (
@@ -229,35 +209,6 @@ export function BossPage({
         <NavCard icon={Users} title="Employés" subtitle="Inviter et gérer les accès" onClick={onOpenEmployees} />
         <NavCard icon={Settings} title="Paramètres" subtitle="Configurer les options de vente" onClick={onOpenSettings} />
       </section>
-    </div>
-  );
-}
-
-function StockSummary({ icon: Icon, color, label, quantity, value, loading }: {
-  icon: typeof Package;
-  color: string;
-  label: string;
-  quantity: number;
-  value: number | null;
-  loading: boolean;
-}) {
-  return (
-    <div className="min-w-0 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-100 sm:p-4">
-      <span className={classNames('inline-flex rounded-lg p-2 text-white shadow-sm', color)}>
-        <Icon size={18} />
-      </span>
-      <p className="mt-2 text-xs font-bold uppercase tracking-wide text-slate-500">{label}</p>
-      {loading ? (
-        <>
-          <Skeleton className="mt-2 h-6 w-20" />
-          <Skeleton className="mt-2 h-4 w-24" />
-        </>
-      ) : (
-        <>
-          <p className="mt-0.5 break-words text-lg font-extrabold text-slate-800 sm:text-xl">{formatQty(quantity)}</p>
-          <p className="mt-0.5 break-words text-sm font-bold text-slate-700">{value == null ? '—' : formatFCFA(value)}</p>
-        </>
-      )}
     </div>
   );
 }

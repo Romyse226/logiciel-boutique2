@@ -78,7 +78,7 @@ export function CartSheet({
             <ShoppingCart className="text-orange-600" size={22} />
             <h2 className="text-base font-extrabold text-slate-800">Panier</h2>
             <span className="rounded-full bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-700">
-              {lines.length}J'espère que tu as toujorus eeefeererezedfkl
+              {lines.length} article{lines.length > 1 ? 's' : ''}
             </span>
           </div>
           <button
@@ -184,19 +184,19 @@ export function CartSheet({
               <button
                 type="button"
                 onClick={() => { setFinalTotal(total); setAdjustingTotal(true); }}
-                className="mb-2 w-full rounded-full bg-orange-500 px-3 py-2 text-xs font-extrabold text-white whitespace-nowrap sm:text-sm"
+                className="mb-2 w-full rounded-full bg-violet-100 px-3 py-2 text-xs font-extrabold whitespace-nowrap text-violet-800 ring-1 ring-violet-200 hover:bg-violet-200 sm:text-sm"
               >
                 Effectuer une réduction
               </button>
             ) : (
-              <div className="mb-2 flex h-9 items-center justify-between gap-2 rounded-full bg-orange-50 px-1 ring-1 ring-orange-200">
-                <button type="button" onClick={() => setFinalTotal((value) => Math.max(0, value - 500))} aria-label="Réduire le total de 500 F" className="flex h-7 w-8 shrink-0 items-center justify-center rounded-full bg-orange-500 font-extrabold text-white">−</button>
+              <div className="mb-2 flex h-9 items-center justify-between gap-2 rounded-full bg-violet-50 px-1 ring-1 ring-violet-200">
+                <button type="button" onClick={() => setFinalTotal((value) => Math.max(0, value - 500))} aria-label="Réduire le total de 500 F" className="flex h-7 w-8 shrink-0 items-center justify-center rounded-full bg-violet-400 font-extrabold text-white">−</button>
                 <label className="flex min-w-0 flex-1 items-center justify-center gap-1">
                   <span className="sr-only">Prix de vente final</span>
                   <input inputMode="numeric" value={String(finalTotal)} onChange={(event) => setFinalTotal(Math.min(total, Number(event.target.value.replace(/\D/g, '')) || 0))} className="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-slate-800 outline-none" />
                   <span className="shrink-0 text-xs font-bold text-slate-500">F</span>
                 </label>
-                <button type="button" onClick={() => setFinalTotal((value) => Math.min(total, value + 500))} aria-label="Augmenter le total de 500 F" className="flex h-7 w-8 shrink-0 items-center justify-center rounded-full bg-orange-500 font-extrabold text-white">+</button>
+                <button type="button" onClick={() => setFinalTotal((value) => Math.min(total, value + 500))} aria-label="Augmenter le total de 500 F" className="flex h-7 w-8 shrink-0 items-center justify-center rounded-full bg-violet-400 font-extrabold text-white">+</button>
               </div>
             )}
             <div className={`mb-3 grid ${allowCredits ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
@@ -210,13 +210,13 @@ export function CartSheet({
                   À crédit
                 </button>
               )}
-              <button
+              {allowCredits && <button
                 type="button"
                 onClick={() => setPaymentMode('paid')}
                 className={classNames('rounded-xl px-2 py-2 text-xs font-extrabold sm:text-sm', paymentMode === 'paid' ? 'bg-green-600 text-white' : 'bg-green-50 text-green-700 ring-1 ring-green-200')}
               >
                 Tout payé
-              </button>
+              </button>}
             </div>
             {paymentMode === 'credit' && (
               <p className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
