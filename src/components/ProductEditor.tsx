@@ -213,16 +213,16 @@ function PriceField({ label, description, value, onChange, subtle = false }: {
   return (
     <div>
       <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">{label}</span>
-      <div className={classNames('flex items-center rounded-xl border border-slate-200', subtle ? 'bg-slate-50 focus-within:border-slate-400' : 'focus-within:border-orange-400')}>
+      <div className={classNames('flex items-center rounded-xl border', subtle ? 'border-blue-200 bg-blue-50 focus-within:border-blue-500' : 'border-slate-200 focus-within:border-orange-400')}>
         <input
           inputMode="numeric"
           value={value}
           onChange={(e) => onChange(digitsOnly(e.target.value))}
           placeholder="0"
           aria-label={`${label} en FCFA`}
-          className={classNames('min-w-0 flex-1 rounded-l-xl bg-transparent px-2 py-2.5 text-sm outline-none', subtle && 'text-slate-700')}
+          className={classNames('min-w-0 flex-1 rounded-l-xl bg-transparent px-2 py-2.5 text-sm outline-none', subtle && 'text-blue-900')}
         />
-        <span className="pl-1 pr-3 text-sm font-bold text-slate-500" aria-hidden>F</span>
+        <span className={classNames('pl-1 pr-3 text-sm font-bold', subtle ? 'text-blue-700' : 'text-slate-500')} aria-hidden>F</span>
       </div>
       <p className="mt-1 text-[11px] leading-snug text-slate-500">{description}</p>
     </div>

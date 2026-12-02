@@ -650,6 +650,21 @@ export default function App() {
         quantity: l.quantity,
         unit_price: l.price,
       }));
+      const fallbackSaleItems = cart.lines.map((line) => ({
+        id: line.key,
+        product_id: line.product.id,
+        product_name: line.product.name,
+        unit: line.unit,
+        quantity: line.quantity,
+        unit_price: line.price,
+        base_unit_price: line.price,
+        line_total: Math.round(line.price * line.quantity * 100) / 100,
+        factor_to_stock: line.factorToStock,
+        stock_decrement: Math.round(line.factorToStock * line.quantity * 1000) / 1000,
+        purchase_unit_cost: line.product.purchase_price ?? null,
+        restocked: false,
+      }));
+      const fallbackListTotal = fallbackSaleItems.reduce((sum, item) => sum + item.line_total, 0);
       const idempotencyKey = `sale-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       const payload = {
         storeId: store?.id && store.id !== 'demo' ? store.id : null,
@@ -708,6 +723,7 @@ export default function App() {
         id: res.sale_id,
         reference: res.reference,
         total: res.total,
+        list_total: fallbackListTotal,
         amount_received: res.amount_received,
         balance_due: details.isCredit ? res.total : 0,
         status: res.status,
@@ -719,7 +735,7 @@ export default function App() {
         cancelled_at: null,
         cancelled_by: null,
         cancel_reason: null,
-        sale_items: [],
+        sale_items: fallbackSaleItems,
       });
       setProducts((current) => decrementProductsStock(current, cart.lines));
       cart.clear();

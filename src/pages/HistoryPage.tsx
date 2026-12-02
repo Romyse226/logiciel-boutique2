@@ -120,12 +120,14 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
     const items = s.sale_items ?? [];
     if (items.length === 0) return 'Vente';
     if (items.length === 1) return items[0].product_name;
-    return `${items[0].product_name} +${items.length - 1}`;
+    return `${items[0].product_name} +${items.length - 1} autres`;
   }
 
-  function renderSale(s: Sale) {
+  function renderSale(s: Sale, hideCustomer = false) {
     const cancelled = s.status === 'cancelled' || !!s.cancelled_at;
     const credit = s.status === 'partial' || s.balance_due > 0;
+    const listTotal = s.list_total ?? s.total;
+    const hasDiscount = !cancelled && listTotal > s.total;
     return (
       <li key={s.id} className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
         <button type="button" onClick={() => openDetail(s.id)} className="flex w-full items-center gap-3 p-3 text-left">
@@ -137,13 +139,16 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
             <p className="truncate text-sm font-extrabold text-slate-800">{cancelled ? 'Vente annulée' : credit ? 'Vente à crédit' : 'Vente effectuée'}</p>
             <p className="truncate text-sm font-semibold text-slate-700">{productLabel(s)}</p>
             <p className="text-xs text-slate-500">{formatDateTime(s.created_at)}</p>
-            {s.customer_name && <p className="text-xs text-slate-600">Client : {s.customer_name}</p>}
+            {!hideCustomer && s.customer_name && <p className="text-xs text-slate-600">Client : {s.customer_name}</p>}
             {credit && <p className="text-xs font-bold text-red-700">Reste dû : {fmt(s.balance_due)}</p>}
           </div>
           <div className="text-right">
-            <p className={classNames('text-sm font-extrabold', cancelled ? 'text-slate-400 line-through' : 'text-slate-900')}>{fmt(s.total)}</p>
-            {(s.list_total ?? s.total) > s.total && (
-              <p className="text-xs font-bold text-red-600 line-through">{fmt(s.list_total ?? s.total)}</p>
+            <p className={classNames('text-sm font-extrabold', cancelled ? 'text-slate-400 line-through' : 'text-slate-900')}>{fmt(hasDiscount ? listTotal : s.total)}</p>
+            {hasDiscount && (
+              <>
+                <p className="text-[10px] font-semibold leading-tight text-slate-500">Payé (réduction)</p>
+                <p className="text-xs font-bold text-green-700">{fmt(s.total)}</p>
+              </>
             )}
           </div>
           <ChevronRight className="shrink-0 text-slate-300" size={18} />
@@ -313,7 +318,7 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
         sales.length === 0 ? (
           <Empty icon={FileText} text="Aucune vente pour le moment." />
         ) : (
-          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{sales.map(renderSale)}</ul>
+          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{sales.map((sale) => renderSale(sale))}</ul>
         )
       )}
 
@@ -330,7 +335,7 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
           const credits = sales.filter((sale) => sale.status === 'partial' || sale.balance_due > 0);
           return credits.length === 0
             ? <Empty icon={Wallet} text="Aucune vente à crédit pour le moment." />
-            : <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{credits.map(renderSale)}</ul>;
+            : <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{credits.map((sale) => renderSale(sale, true))}</ul>;
         })()
       )}
       {!loading && tab === 'expenses' && (

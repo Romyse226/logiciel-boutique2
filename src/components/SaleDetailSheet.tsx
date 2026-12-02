@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Sale } from '@/types';
 import { classNames, formatFCFA, formatDateTime } from '@/lib/format';
+import { saleHasDiscount, saleItemBaseLineTotal, saleItemBaseUnitPrice } from '@/lib/salePricing';
 import { X, Check, Loader2, Wallet } from 'lucide-react';
 
 interface Props {
@@ -31,6 +32,7 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
 
   const isCancelled = sale?.status === 'cancelled' || !!sale?.cancelled_at;
   const isCredit = sale?.status === 'partial' || (sale?.balance_due ?? 0) > 0;
+  const hasDiscount = !!sale && !isCancelled && saleHasDiscount(sale);
 
   const whatsappUrl = useMemo(() => {
     if (!sale) return '';
@@ -39,11 +41,17 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
     lines.push(`Date: ${formatDateTime(sale.created_at)}`);
     if (sale.customer_name) lines.push(`Client: ${sale.customer_name}`);
     lines.push('---');
+    const hasDiscount = sale.status !== 'cancelled' && !sale.cancelled_at && saleHasDiscount(sale);
     for (const it of sale.sale_items ?? []) {
-      lines.push(`- ${it.product_name}: ${it.quantity} ${it.unit} × ${formatFCFA(it.unit_price)} = ${formatFCFA(it.line_total)}`);
+      const unitPrice = hasDiscount ? saleItemBaseUnitPrice(it) : it.unit_price;
+      const lineTotal = hasDiscount ? saleItemBaseLineTotal(it) : it.line_total;
+      lines.push(unitPrice == null || lineTotal == null
+        ? `- ${it.product_name}: ${it.quantity} ${it.unit} — prix de base non archivé`
+        : `- ${it.product_name}: ${it.quantity} ${it.unit} × ${formatFCFA(unitPrice)} = ${formatFCFA(lineTotal)}`);
     }
     lines.push('---');
-    lines.push(`Total: ${formatFCFA(sale.total)}`);
+    lines.push(`Total: ${formatFCFA(hasDiscount ? sale.list_total ?? sale.total : sale.total)}`);
+    if (hasDiscount) lines.push(`Payé (réduction): ${formatFCFA(sale.total)}`);
     lines.push(`Payé: ${formatFCFA(sale.amount_received)}`);
     if (sale.balance_due > 0) lines.push(`Reste dû: ${formatFCFA(sale.balance_due)}`);
     const text = encodeURIComponent(lines.join('\n'));
@@ -126,16 +134,26 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
             <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Articles</p>
             <ul className="space-y-1 text-sm">
               {(sale.sale_items ?? []).map((it) => (
-                <li key={it.id} className="flex justify-between gap-2">
-                  <span className="min-w-0 flex-1 text-slate-700">{it.product_name} · {it.quantity} {it.unit} × {formatFCFA(it.unit_price)}</span>
-                  <span className="font-bold text-slate-800">{formatFCFA(it.line_total)}</span>
-                </li>
+                (() => {
+                  const unitPrice = hasDiscount ? saleItemBaseUnitPrice(it) : it.unit_price;
+                  const lineTotal = hasDiscount ? saleItemBaseLineTotal(it) : it.line_total;
+                  if (unitPrice == null || lineTotal == null) {
+                    return <li key={it.id} className="text-slate-500">{it.product_name} · prix de base non archivé</li>;
+                  }
+                  return (
+                    <li key={it.id} className="flex justify-between gap-2">
+                      <span className="min-w-0 flex-1 text-slate-700">{it.product_name} · {it.quantity} {it.unit} × {formatFCFA(unitPrice)}</span>
+                      <span className="font-bold text-slate-800">{formatFCFA(lineTotal)}</span>
+                    </li>
+                  );
+                })()
               ))}
             </ul>
           </div>
 
           <div className="space-y-1 border-t border-dashed border-slate-300 pt-2 text-sm">
-            <Row label="Total" value={formatFCFA(sale.total)} />
+            <Row label="Total" value={formatFCFA(hasDiscount ? sale.list_total ?? sale.total : sale.total)} />
+            {hasDiscount && <Row label="Payé (réduction)" value={formatFCFA(sale.total)} />}
             <Row label="Payé" value={formatFCFA(sale.amount_received)} />
             {sale.balance_due > 0 && <Row label="Reste dû" value={formatFCFA(sale.balance_due)} />}
           </div>

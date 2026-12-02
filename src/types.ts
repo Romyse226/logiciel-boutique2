@@ -121,6 +121,7 @@ export interface SaleItem {
   unit: string;
   quantity: number;
   unit_price: number;
+  base_unit_price?: number | null;
   line_total: number;
   factor_to_stock: number;
   stock_decrement: number;

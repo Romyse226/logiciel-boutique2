@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Sale } from '@/types';
 import type { StoreInfo } from '@/types';
 import { classNames, formatFCFA, formatQty, formatDateTime } from '@/lib/format';
+import { saleHasDiscount, saleItemBaseLineTotal, saleItemBaseUnitPrice } from '@/lib/salePricing';
 import { X, Share2, Copy, Check, Printer, Store, Wallet } from 'lucide-react';
 
 interface Props {
@@ -23,12 +24,18 @@ function buildReceiptText(sale: Sale, store: StoreInfo | null): string {
   if (sale.customer_name) lines.push(`Client: ${sale.customer_name}`);
   lines.push('------------------------------');
   lines.push('Articles:');
+  const hasDiscount = saleHasDiscount(sale);
   for (const it of sale.sale_items ?? []) {
     lines.push(`- ${it.product_name}`);
-    lines.push(`  ${formatQty(it.quantity)} ${it.unit} x ${formatFCFA(it.unit_price)} = ${formatFCFA(it.line_total)}`);
+    const unitPrice = hasDiscount ? saleItemBaseUnitPrice(it) : it.unit_price;
+    const lineTotal = hasDiscount ? saleItemBaseLineTotal(it) : it.line_total;
+    lines.push(unitPrice == null || lineTotal == null
+      ? `  ${formatQty(it.quantity)} ${it.unit} — prix de base non archivé`
+      : `  ${formatQty(it.quantity)} ${it.unit} x ${formatFCFA(unitPrice)} = ${formatFCFA(lineTotal)}`);
   }
   lines.push('------------------------------');
-  lines.push(`Total: ${formatFCFA(sale.total)}`);
+  lines.push(`Total: ${formatFCFA(hasDiscount ? sale.list_total ?? sale.total : sale.total)}`);
+  if (hasDiscount) lines.push(`Payé (réduction): ${formatFCFA(sale.total)}`);
   lines.push(`Payé: ${formatFCFA(sale.amount_received)}`);
   if (sale.balance_due > 0) lines.push(`Reste dû: ${formatFCFA(sale.balance_due)}`);
   lines.push(`Statut: ${sale.status === 'cancelled' ? 'Annulé' : sale.balance_due > 0 ? 'À crédit' : 'Payé'}`);
@@ -47,6 +54,7 @@ export function ReceiptSheet({ open, sale, store, onClose, onNewSale }: Props) {
   if (!open || !sale) return null;
 
   const text = buildReceiptText(sale, store);
+  const hasDiscount = saleHasDiscount(sale);
   const encoded = encodeURIComponent(text);
   const normalizedPhone = sale.customer_phone ?? null;
   const whatsappUrl = normalizedPhone
@@ -119,16 +127,12 @@ export function ReceiptSheet({ open, sale, store, onClose, onNewSale }: Props) {
             <p className="font-bold">Articles</p>
             <ul className="space-y-1">
               {(sale.sale_items ?? []).map((it) => (
-                <li key={it.id}>
-                  <p>{it.product_name}</p>
-                  <p className="text-slate-600">
-                    {formatQty(it.quantity)} {it.unit} × {formatFCFA(it.unit_price)} = {formatFCFA(it.line_total)}
-                  </p>
-                </li>
+                <ReceiptItem key={it.id} item={it} hasDiscount={hasDiscount} />
               ))}
             </ul>
             <hr className="my-2 border-dashed border-slate-300" />
-            <div className="flex justify-between"><span>Total</span><b>{formatFCFA(sale.total)}</b></div>
+            <div className="flex justify-between"><span>Total</span><b>{formatFCFA(hasDiscount ? sale.list_total ?? sale.total : sale.total)}</b></div>
+            {hasDiscount && <div className="flex justify-between"><span>Payé (réduction)</span><span>{formatFCFA(sale.total)}</span></div>}
             <div className="flex justify-between"><span>Payé</span><span>{formatFCFA(sale.amount_received)}</span></div>
             {sale.balance_due > 0 && <div className="flex justify-between"><span>Reste dû</span><span>{formatFCFA(sale.balance_due)}</span></div>}
             <div className="flex justify-between">
@@ -185,5 +189,20 @@ export function ReceiptSheet({ open, sale, store, onClose, onNewSale }: Props) {
         </div>
       </div>
     </div>
+  );
+}
+
+function ReceiptItem({ item, hasDiscount }: { item: NonNullable<Sale['sale_items']>[number]; hasDiscount: boolean }) {
+  const unitPrice = hasDiscount ? saleItemBaseUnitPrice(item) : item.unit_price;
+  const lineTotal = hasDiscount ? saleItemBaseLineTotal(item) : item.line_total;
+  return (
+    <li>
+      <p>{item.product_name}</p>
+      <p className="text-slate-600">
+        {unitPrice == null || lineTotal == null
+          ? `${formatQty(item.quantity)} ${item.unit} — prix de base non archivé`
+          : `${formatQty(item.quantity)} ${item.unit} × ${formatFCFA(unitPrice)} = ${formatFCFA(lineTotal)}`}
+      </p>
+    </li>
   );
 }

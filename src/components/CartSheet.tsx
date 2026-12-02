@@ -178,7 +178,7 @@ export function CartSheet({
           <div className="border-t border-slate-100 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-600">Total</span>
-              <span className="text-xl font-extrabold text-slate-900">{formatFCFA(finalTotal)}</span>
+              <span className="text-xl font-extrabold text-slate-900">{formatFCFA(total)}</span>
             </div>
             {!adjustingTotal ? (
               <button
@@ -199,8 +199,8 @@ export function CartSheet({
                 <button type="button" onClick={() => setFinalTotal((value) => Math.min(total, value + 500))} aria-label="Augmenter le total de 500 F" className="flex h-7 w-8 shrink-0 items-center justify-center rounded-full bg-violet-400 font-extrabold text-white">+</button>
               </div>
             )}
-            <div className={`mb-3 grid ${allowCredits ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
-              {allowCredits && (
+            {allowCredits && (
+              <div className="mb-3 grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   disabled={finalTotal <= 0}
@@ -209,15 +209,15 @@ export function CartSheet({
                 >
                   À crédit
                 </button>
-              )}
-              {allowCredits && <button
-                type="button"
-                onClick={() => setPaymentMode('paid')}
-                className={classNames('rounded-xl px-2 py-2 text-xs font-extrabold sm:text-sm', paymentMode === 'paid' ? 'bg-green-600 text-white' : 'bg-green-50 text-green-700 ring-1 ring-green-200')}
-              >
-                Tout payé
-              </button>}
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMode('paid')}
+                    className={classNames('rounded-xl px-2 py-2 text-xs font-extrabold sm:text-sm', paymentMode === 'paid' ? 'bg-green-600 text-white' : 'bg-green-50 text-green-700 ring-1 ring-green-200')}
+                  >
+                    Tout payé
+                  </button>
+              </div>
+            )}
             {paymentMode === 'credit' && (
               <p className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
                 Vente à crédit pour {customerName} · {customerPhone}
@@ -228,21 +228,23 @@ export function CartSheet({
                 {error}
               </p>
             )}
-            <button
-               type="button"
-              onClick={() => onConfirm({
-                finalTotal,
-                isCredit: paymentMode === 'credit',
-                customerName: paymentMode === 'credit' ? customerName : null,
-                customerPhone: paymentMode === 'credit' ? customerPhone : null,
-                note: paymentMode === 'credit' ? note || null : null,
-              })}
-              disabled={processing || lines.length === 0}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-green-500 to-green-600 px-4 py-3.5 text-base font-bold text-white shadow-lg shadow-green-500/20 transition hover:opacity-95 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {processing ? <Loader2 size={20} className="animate-spin" /> : <Check size={20} />}
-              {processing ? 'Enregistrement…' : 'Confirmer la vente'}
-            </button>
+            <div className={classNames('border-t border-slate-100 pt-3', !allowCredits && 'mt-2')}>
+              <button
+                type="button"
+                onClick={() => onConfirm({
+                  finalTotal,
+                  isCredit: paymentMode === 'credit',
+                  customerName: paymentMode === 'credit' ? customerName : null,
+                  customerPhone: paymentMode === 'credit' ? customerPhone : null,
+                  note: paymentMode === 'credit' ? note || null : null,
+                })}
+                disabled={processing || lines.length === 0}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-green-500 to-green-600 px-4 py-3.5 text-base font-bold text-white shadow-lg shadow-green-500/20 transition hover:opacity-95 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {processing ? <Loader2 size={20} className="animate-spin" /> : <Check size={20} />}
+                {processing ? 'Enregistrement…' : 'Confirmer la vente'}
+              </button>
+            </div>
           </div>
         )}
       </div>

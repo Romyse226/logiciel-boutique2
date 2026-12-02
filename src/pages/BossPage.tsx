@@ -120,7 +120,7 @@ export function BossPage({
   const paidSalesTotal = inRange
     .filter((sale) => sale.status === 'paid' && !sale.cancelled_at)
     .reduce((sum, sale) => sum + sale.total, 0);
-  const salesTotal = paidSalesTotal;
+  const salesTotal = paidSalesTotal - expensesTotal;
   const countTotal = inRange.filter((sale) => sale.status !== 'cancelled' && !sale.cancelled_at).length;
   const profit = inRange
     .filter((sale) => sale.status !== 'cancelled' && !sale.cancelled_at)
@@ -143,7 +143,7 @@ export function BossPage({
           <ChevronLeft size={18} /> Retour
         </button>
         <div className="flex items-center gap-2">
-          <Settings className="text-violet-600" size={24} />
+          <Settings className="text-slate-700" size={24} />
           <h1 className="text-2xl font-extrabold text-slate-800">Paramètres</h1>
         </div>
         <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl bg-white p-4 ring-1 ring-slate-200">
@@ -191,7 +191,7 @@ export function BossPage({
 
       {/* Indicateurs de vente */}
       <div className="grid grid-cols-2 gap-3">
-        <Kpi icon={Coins} color="bg-green-500" label="Ventes effectuées" description="Total encaissé sur la période." value={formatFCFA(salesTotal)} loading={loading} />
+        <Kpi icon={Coins} color="bg-green-500" label="Ventes effectuées" description="Total encaissé sur la période, dépenses déduites." value={formatFCFA(salesTotal)} loading={loading} />
         <Kpi icon={Coins} color="bg-violet-500" label="Bénéfice" description="Marge nette après déduction des coûts et dépenses." value={profit.complete ? formatFCFA(netProfit) : '—'} loading={loading} />
         <Kpi icon={Package} color="bg-blue-500" label="Valeur du stock" description="Valeur actuelle de vente du stock restant." value={remaining.priced ? formatFCFA(remaining.value) : '—'} loading={false} />
         <Kpi icon={ShoppingCart} color="bg-orange-500" label="Nombre de ventes" description="Nombre de ventes enregistrées sur la période." value={String(countTotal)} loading={loading} />
@@ -207,7 +207,7 @@ export function BossPage({
       <section className="space-y-2">
         <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">Gestion</h2>
         <NavCard icon={Users} title="Employés" subtitle="Inviter et gérer les accès" onClick={onOpenEmployees} />
-        <NavCard icon={Settings} title="Paramètres" subtitle="Configurer les options de vente" onClick={onOpenSettings} />
+        <NavCard icon={Settings} title="Paramètres" subtitle="Configurer les options de vente" onClick={onOpenSettings} iconClassName="bg-slate-100 text-slate-700" />
       </section>
     </div>
   );
@@ -232,8 +232,8 @@ function Kpi({ icon: Icon, color, label, description, value, loading }: {
   );
 }
 
-function NavCard({ icon: Icon, title, subtitle, onClick, disabled }: {
-  icon: typeof Users; title: string; subtitle: string; onClick?: () => void; disabled?: boolean;
+function NavCard({ icon: Icon, title, subtitle, onClick, disabled, iconClassName }: {
+  icon: typeof Users; title: string; subtitle: string; onClick?: () => void; disabled?: boolean; iconClassName?: string;
 }) {
   return (
     <button
@@ -245,7 +245,7 @@ function NavCard({ icon: Icon, title, subtitle, onClick, disabled }: {
         disabled ? 'cursor-not-allowed opacity-50' : 'hover:ring-slate-300 active:scale-[0.99]',
       )}
     >
-      <span className={classNames('flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm', disabled ? 'bg-slate-400' : 'bg-violet-500')}>
+      <span className={classNames('flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl shadow-sm', disabled ? 'bg-slate-400 text-white' : iconClassName ?? 'bg-violet-500 text-white')}>
         <Icon size={22} />
       </span>
       <span className="min-w-0 flex-1">
