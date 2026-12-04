@@ -117,10 +117,10 @@ export function BossPage({
   }, { quantity: 0, value: 0, priced: true });
 
   const expensesTotal = expenses.reduce((sum, expense) => sum + expense.amount, 0);
-  const paidSalesTotal = inRange
-    .filter((sale) => sale.status === 'paid' && !sale.cancelled_at)
+  const grossSalesTotal = inRange
+    .filter((sale) => !sale.cancelled_at && sale.status !== 'cancelled')
     .reduce((sum, sale) => sum + sale.total, 0);
-  const salesTotal = paidSalesTotal - expensesTotal;
+  const salesTotal = grossSalesTotal - expensesTotal;
   const countTotal = inRange.filter((sale) => sale.status !== 'cancelled' && !sale.cancelled_at).length;
   const profit = inRange
     .filter((sale) => sale.status !== 'cancelled' && !sale.cancelled_at)
@@ -207,7 +207,7 @@ export function BossPage({
       <section className="space-y-2">
         <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">Gestion</h2>
         <NavCard icon={Users} title="Employés" subtitle="Inviter et gérer les accès" onClick={onOpenEmployees} />
-        <NavCard icon={Settings} title="Paramètres" subtitle="Configurer les options de vente" onClick={onOpenSettings} iconClassName="bg-slate-100 text-slate-700" />
+        <NavCard icon={Settings} title="Paramètres" subtitle="" onClick={onOpenSettings} iconClassName="bg-slate-100 text-slate-700" />
       </section>
     </div>
   );

@@ -4,7 +4,7 @@ import { classNames, formatFCFA, formatQty, vibrate, playBeep } from '@/lib/form
 import { colorOf } from '@/lib/colors';
 import { unitLabel } from '@/lib/product';
 import { ProductImage } from './ProductImage';
-import { X, Minus, Plus, Trash2, ShoppingCart, Check, ChevronLeft, Loader2 } from 'lucide-react';
+import { X, Trash2, ShoppingCart, Check, ChevronLeft, Loader2 } from 'lucide-react';
 
 interface Props {
   open: boolean;
@@ -14,7 +14,6 @@ interface Props {
   error: string | null;
   allowCredits: boolean;
   onClose: () => void;
-  onSetQty: (key: string, qty: number) => void;
   onRemove: (key: string) => void;
   onConfirm: (details: {
     finalTotal: number;
@@ -22,12 +21,13 @@ interface Props {
     customerName: string | null;
     customerPhone: string | null;
     note: string | null;
+    advanceAmount: number;
   }) => void;
   onContinueShopping: () => void;
 }
 
 export function CartSheet({
-  open, lines, total, processing, error, allowCredits, onClose, onSetQty,
+  open, lines, total, processing, error, allowCredits, onClose,
   onRemove, onConfirm, onContinueShopping,
 }: Props) {
   const [adjustingTotal, setAdjustingTotal] = useState(false);
@@ -37,6 +37,7 @@ export function CartSheet({
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [note, setNote] = useState('');
+  const [advanceAmount, setAdvanceAmount] = useState('');
   const [creditError, setCreditError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -47,12 +48,14 @@ export function CartSheet({
       setCustomerName('');
       setCustomerPhone('');
       setNote('');
+      setAdvanceAmount('');
       setCreditError(null);
       return;
     }
     setFinalTotal(total);
     setAdjustingTotal(false);
     setPaymentMode('paid');
+    setAdvanceAmount('');
   }, [open, total]);
 
   useEffect(() => {
@@ -133,25 +136,7 @@ export function CartSheet({
                         {formatFCFA(l.price)} / {unitLabel(l.unit)}
                       </p>
                       <div className="mt-1.5 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => { vibrate(15); onSetQty(l.key, +(l.quantity - (l.allowDecimal ? 0.5 : 1)).toFixed(3)); }}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-slate-600 ring-1 ring-slate-200 active:scale-90"
-                          aria-label="Diminuer"
-                        >
-                          <Minus size={16} />
-                        </button>
-                        <span className="min-w-[2.5rem] text-center text-sm font-extrabold text-slate-800">
-                          {formatQty(l.quantity)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => { vibrate(15); onSetQty(l.key, +(l.quantity + (l.allowDecimal ? 0.5 : 1)).toFixed(3)); }}
-                          className={classNames('flex h-8 w-8 items-center justify-center rounded-lg text-white active:scale-90', c.bg)}
-                          aria-label="Augmenter"
-                        >
-                          <Plus size={16} />
-                        </button>
+                        <span className="text-xs font-semibold text-slate-600">Quantité : {formatQty(l.quantity)}</span>
                         <button
                           type="button"
                           onClick={() => { vibrate([20]); playBeep(false); onRemove(l.key); }}
@@ -237,6 +222,7 @@ export function CartSheet({
                   customerName: paymentMode === 'credit' ? customerName : null,
                   customerPhone: paymentMode === 'credit' ? customerPhone : null,
                   note: paymentMode === 'credit' ? note || null : null,
+                  advanceAmount: paymentMode === 'credit' ? Number(advanceAmount) || 0 : finalTotal,
                 })}
                 disabled={processing || lines.length === 0}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-green-500 to-green-600 px-4 py-3.5 text-base font-bold text-white shadow-lg shadow-green-500/20 transition hover:opacity-95 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
@@ -268,12 +254,31 @@ export function CartSheet({
               <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Note (facultatif)</span>
               <input value={note} onChange={(event) => setNote(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-orange-400" />
             </label>
+            <label className="mt-3 block">
+              <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Avance versée (facultatif)</span>
+              <span className="flex items-center rounded-xl border border-slate-200 bg-white">
+                <input
+                  value={advanceAmount}
+                  onChange={(event) => setAdvanceAmount(event.target.value.replace(/\D/g, ''))}
+                  inputMode="numeric"
+                  placeholder="0"
+                  className="min-w-0 flex-1 rounded-l-xl bg-transparent px-3 py-3 text-sm outline-none"
+                />
+                <span className="px-3 text-xs font-bold text-slate-500">F</span>
+              </span>
+              <span className="mt-1 block text-xs text-slate-500">Reste à payer : {formatFCFA(Math.max(0, finalTotal - (Number(advanceAmount) || 0)))}</span>
+            </label>
             {creditError && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">{creditError}</p>}
             <button
               type="button"
               onClick={() => {
                 if (!customerName.trim() || !customerPhone.trim()) {
                   setCreditError('Le nom et le numéro du client sont obligatoires.');
+                  return;
+                }
+                const advance = advanceAmount === '' ? 0 : Number(advanceAmount);
+                if (!Number.isFinite(advance) || advance < 0 || advance > finalTotal) {
+                  setCreditError('L’avance doit être comprise entre 0 et le montant de la vente.');
                   return;
                 }
                 setPaymentMode('credit');

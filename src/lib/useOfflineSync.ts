@@ -15,7 +15,7 @@ function loadPending(): PendingOperation[] {
 }
 
 function savePending(ops: PendingOperation[]): void {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(ops)); } catch { /* ignore */ }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(ops));
 }
 
 export interface OfflineState {
@@ -33,7 +33,7 @@ export function useOfflineSync(): OfflineState {
   const [pending, setPending] = useState<PendingOperation[]>(() => loadPending());
   const [syncing, setSyncing] = useState(false);
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
-  const tickRef = useRef(0);
+  const syncingRef = useRef(false);
 
   useEffect(() => {
     const on = () => setOnline(true);
@@ -46,34 +46,47 @@ export function useOfflineSync(): OfflineState {
     };
   }, []);
 
-  useEffect(() => { savePending(pending); }, [pending]);
-
   const enqueue = useCallback((op: Omit<PendingOperation, 'id' | 'createdAt' | 'attempts'>) => {
+    const stored = loadPending();
+    const idempotencyKey = op.type === 'sale'
+      ? (op.payload as RegisterSaleInput).idempotencyKey
+      : null;
+    if (idempotencyKey && stored.some((item) => item.type === 'sale'
+      && (item.payload as RegisterSaleInput).idempotencyKey === idempotencyKey)) {
+      setPending(stored);
+      return;
+    }
     const item: PendingOperation = {
-      id: `op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      id: idempotencyKey ?? `op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       createdAt: Date.now(),
       attempts: 0,
       ...op,
     };
-    setPending((prev) => [...prev, item]);
+    const next = [...stored, item];
+    savePending(next);
+    setPending(next);
   }, []);
 
   const removePending = useCallback((id: string) => {
-    setPending((prev) => prev.filter((o) => o.id !== id));
+    const next = loadPending().filter((o) => o.id !== id);
+    savePending(next);
+    setPending(next);
   }, []);
 
   const syncNow = useCallback(async () => {
-    if (syncing) return;
+    if (syncingRef.current) return;
     if (!isSupabaseConfigured) { setLastSyncError('Supabase non configuré'); return; }
+    syncingRef.current = true;
     setSyncing(true);
     setLastSyncError(null);
     try {
       const ok = await pingSupabase();
       setOnline(ok);
-      if (!ok) { setLastSyncError('Cloud injoignable'); setSyncing(false); return; }
+      if (!ok) { setLastSyncError('Cloud injoignable'); return; }
 
       const ops = loadPending();
-      const stillPending: PendingOperation[] = [];
+      const completedIds = new Set<string>();
+      const failedOps = new Map<string, PendingOperation>();
       for (const op of ops) {
         try {
           if (op.type === 'sale') {
@@ -89,10 +102,16 @@ export function useOfflineSync(): OfflineState {
             const res = await saveProduct(payload.mode, payload.input, payload.actor);
             if (!res.ok) throw new Error(res.error ?? 'Échec modification du stock');
           }
+          completedIds.add(op.id);
         } catch (e) {
-          stillPending.push({ ...op, attempts: op.attempts + 1, lastError: (e as Error).message });
+          failedOps.set(op.id, { ...op, attempts: op.attempts + 1, lastError: (e as Error).message });
         }
       }
+      const latest = loadPending();
+      const stillPending = latest
+        .filter((op) => !completedIds.has(op.id))
+        .map((op) => failedOps.get(op.id) ?? op);
+      savePending(stillPending);
       setPending(stillPending);
       if (stillPending.length > 0) {
         setLastSyncError(`${stillPending.length} opération(s) en échec`);
@@ -100,14 +119,14 @@ export function useOfflineSync(): OfflineState {
     } catch (e) {
       setLastSyncError((e as Error).message);
     } finally {
+      syncingRef.current = false;
       setSyncing(false);
     }
-  }, [syncing]);
+  }, []);
 
   // Auto-sync when back online
   useEffect(() => {
     if (online && pending.length > 0 && !syncing) {
-      tickRef.current += 1;
       syncNow();
     }
   }, [online, pending.length, syncing, syncNow]);

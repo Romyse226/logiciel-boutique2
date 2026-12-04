@@ -139,6 +139,7 @@ export type SaleStatus = 'paid' | 'partial' | 'cancelled';
 export interface Sale {
   id: string;
   reference: string;
+  idempotency_key?: string | null;
   total: number;
   list_total?: number;
   amount_received: number;
@@ -209,7 +210,7 @@ export interface CancelSaleResult {
 export interface RegisterSaleInput {
   storeId?: string | null;
   idempotencyKey: string;
-  items: Array<{ product_id: string; unit: string; quantity: number; unit_price: number }>;
+  items: Array<{ product_id: string; unit: string; quantity: number; unit_price: number; product_name?: string }>;
   finalTotal?: number;
   amountReceived: number | null;
   customerName?: string | null;

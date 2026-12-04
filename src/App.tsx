@@ -262,6 +262,13 @@ export default function App() {
   }, [profile.employeeId, loadAll]);
 
   useEffect(() => {
+    if (!profile.employeeId) return;
+    const handleOnline = () => { void loadAll(); };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [profile.employeeId, loadAll]);
+
+  useEffect(() => {
     if (!profile.employeeId || !store) return;
     if (!writeOfflineSnapshot(profile.employeeId, { store, categories, products })) {
       setLoadError('Cache hors ligne indisponible sur cet appareil. Gardez une connexion pour recharger le catalogue.');
@@ -627,11 +634,17 @@ export default function App() {
     customerName: string | null;
     customerPhone: string | null;
     note: string | null;
+    advanceAmount: number;
   }) {
     if (paymentSubmitting.current || processing) return;
     if (cart.lines.length === 0) return;
     if (!Number.isFinite(details.finalTotal) || details.finalTotal < 0) {
       setSaleError('Le montant final doit être supérieur ou égal à zéro.');
+      return;
+    }
+    if (details.isCredit && (!Number.isFinite(details.advanceAmount)
+      || details.advanceAmount < 0 || details.advanceAmount > details.finalTotal)) {
+      setSaleError('L’avance doit être comprise entre 0 et le montant de la vente.');
       return;
     }
     paymentSubmitting.current = true;
@@ -649,6 +662,7 @@ export default function App() {
         unit: l.unit,
         quantity: l.quantity,
         unit_price: l.price,
+        product_name: l.product.name,
       }));
       const fallbackSaleItems = cart.lines.map((line) => ({
         id: line.key,
@@ -671,7 +685,7 @@ export default function App() {
         idempotencyKey,
         items,
         finalTotal: details.finalTotal,
-        amountReceived: details.isCredit ? 0 : details.finalTotal,
+        amountReceived: details.isCredit ? details.advanceAmount : details.finalTotal,
         customerName: details.customerName,
         customerPhone: details.customerPhone,
         note: details.note,
@@ -725,7 +739,7 @@ export default function App() {
         total: res.total,
         list_total: fallbackListTotal,
         amount_received: res.amount_received,
-        balance_due: details.isCredit ? res.total : 0,
+        balance_due: res.balance_due ?? Math.max(0, res.total - res.amount_received),
         status: res.status,
         customer_name: details.customerName,
         customer_phone: details.customerPhone,
@@ -735,7 +749,10 @@ export default function App() {
         cancelled_at: null,
         cancelled_by: null,
         cancel_reason: null,
-        sale_items: fallbackSaleItems,
+        sale_items: fallbackSaleItems.map((item) => ({
+          ...item,
+          line_total: Math.round(item.line_total * details.finalTotal / (fallbackListTotal || 1) * 100) / 100,
+        })),
       });
       setProducts((current) => decrementProductsStock(current, cart.lines));
       cart.clear();
@@ -1181,6 +1198,7 @@ export default function App() {
             creditSalesEnabled={creditSalesEnabled}
             actor={actor}
             userName={sellerName}
+            pendingOperations={offline.pending}
             onRefresh={refreshAll}
           />
         ) : tab === 'stock' ? (
@@ -1249,7 +1267,6 @@ export default function App() {
         error={saleError}
         allowCredits={creditSalesEnabled}
         onClose={() => setCartOpen(false)}
-        onSetQty={cart.setQuantity}
         onRemove={cart.remove}
         onConfirm={handleConfirmSale}
         onContinueShopping={() => setCartOpen(false)}

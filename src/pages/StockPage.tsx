@@ -60,7 +60,7 @@ export function StockPage({
           const Icon = item.icon;
           const active = kind === item.kind;
           return (
-            <button key={item.kind} type="button" onClick={() => { vibrate(15); setKind(item.kind); }} className={classNames('flex min-w-0 items-center gap-2 rounded-2xl px-3 py-3 text-left ring-1 transition', active ? `${item.wrap} ring-2` : 'bg-white text-slate-600 ring-slate-200')}>
+            <button key={item.kind} type="button" onClick={() => { vibrate(15); setKind(item.kind); }} className={classNames('flex min-w-0 items-center gap-2 rounded-2xl px-3 py-3 text-left ring-1 transition', active ? `${item.solid} text-white ring-2 ring-offset-1` : item.kind === 'ok' ? 'bg-green-50 text-green-800 ring-green-200 hover:bg-green-100' : 'bg-red-50 text-red-800 ring-red-200 hover:bg-red-100')}>
               <Icon size={18} className="shrink-0" />
               <span className="min-w-0 flex-1 text-xs font-extrabold sm:text-sm">{item.kind === 'ok' ? 'Produits disponibles' : 'Produits épuisés'}</span>
               <span className="shrink-0 text-sm font-extrabold">{productsOfKind(products, item.kind).length}</span>

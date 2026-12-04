@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Expense, Sale, SalePayment, StockMovement } from '@/types';
 import {
   fetchSales, fetchSaleWithItems, fetchStockMovements, cancelSale, fetchExpenses, fetchSalePayments, recordSalePayment, type Actor,
 } from '@/lib/supabase';
+import type { RegisterSaleInput } from '@/lib/supabase';
+import type { PendingOperation } from '@/types';
 import { classNames, formatFCFA, formatQty, formatDateTime } from '@/lib/format';
 import { userMessage } from '@/lib/errors';
 import { usePullToRefresh, PullToRefreshBar } from '@/lib/usePullToRefresh';
 import { SaleDetailSheet } from '@/components/SaleDetailSheet';
 import { SkeletonRow } from '@/components/Skeleton';
 import {
-  Check, X, Eye, EyeOff, ChevronRight, FileText, Wrench,
+  Check, X, Eye, EyeOff, ChevronRight, FileText, Wrench, Search,
   ArrowDownCircle, ArrowUpCircle, RotateCcw, ShoppingCart, History, Wallet, Receipt,
 } from 'lucide-react';
 
@@ -21,6 +23,7 @@ interface Props {
   creditSalesEnabled: boolean;
   actor: Actor;
   userName: string;
+  pendingOperations: PendingOperation[];
   /** Tirer vers le bas : synchronise les opérations en attente puis recharge. */
   onRefresh?: () => void | Promise<void>;
 }
@@ -32,29 +35,99 @@ const REASON_META: Record<string, { label: string; icon: typeof ArrowDownCircle;
   adjustment:   { label: 'Modification de stock', icon: ArrowUpCircle, color: 'text-amber-700 bg-amber-100' },
 };
 
-export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, actor, userName, onRefresh }: Props) {
+function historySalesKey(actorId: string): string {
+  return `quincaillerie.historySales.${actorId}`;
+}
+
+function readHistorySales(actorId: string): Sale[] {
+  try {
+    const raw = localStorage.getItem(historySalesKey(actorId));
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed as Sale[] : [];
+  } catch {
+    return [];
+  }
+}
+
+function pendingSale(operation: PendingOperation): Sale | null {
+  if (operation.type !== 'sale') return null;
+  const payload = operation.payload as RegisterSaleInput;
+  if (!payload.idempotencyKey || !Array.isArray(payload.items) || payload.items.length === 0) return null;
+  const listTotal = payload.items.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
+  const total = payload.finalTotal ?? listTotal;
+  const received = payload.amountReceived ?? total;
+  const balance = Math.max(0, total - received);
+  return {
+    id: `offline-${operation.id}`,
+    idempotency_key: payload.idempotencyKey,
+    reference: `Hors ligne · ${new Date(operation.createdAt).toLocaleString('fr-FR')}`,
+    total,
+    list_total: listTotal,
+    amount_received: received,
+    balance_due: balance,
+    status: balance > 0 ? 'partial' : 'paid',
+    customer_name: payload.customerName ?? null,
+    customer_phone: payload.customerPhone ?? null,
+    note: payload.note ?? null,
+    created_at: new Date(operation.createdAt).toISOString(),
+    created_by: payload.createdBy ?? null,
+    cancelled_at: null,
+    cancelled_by: null,
+    cancel_reason: null,
+    sale_items: payload.items.map((item, index) => ({
+      id: `${operation.id}-${index}`,
+      product_id: item.product_id,
+      product_name: item.product_name ?? 'Produit',
+      unit: item.unit,
+      quantity: item.quantity,
+      unit_price: item.unit_price,
+      base_unit_price: item.unit_price,
+      line_total: Math.round(item.unit_price * item.quantity * total / (listTotal || 1) * 100) / 100,
+      factor_to_stock: 1,
+      stock_decrement: item.quantity,
+      purchase_unit_cost: null,
+      restocked: false,
+    })),
+  };
+}
+
+function searchText(value: string): string {
+  return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+}
+
+export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, actor, userName, pendingOperations, onRefresh }: Props) {
   /** null = aucune sélection : toute l'activité est affichée, du plus récent au plus ancien. */
   const [tab, setTab] = useState<TabId | null>(null);
   const [hideAmounts, setHideAmounts] = useState(false);
 
-  const [sales, setSales] = useState<Sale[]>([]);
+  const [sales, setSales] = useState<Sale[]>(() => actor.id ? readHistorySales(actor.id) : []);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [payments, setPayments] = useState<SalePayment[]>([]);
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [remoteLoaded, setRemoteLoaded] = useState(false);
 
   const [openSale, setOpenSale] = useState<Sale | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const pendingSaleIds = useMemo(
+    () => new Set(pendingOperations.filter((operation) => operation.type === 'sale').map((operation) => operation.id)),
+    [pendingOperations],
+  );
+  const previousPendingSaleIds = useRef(pendingSaleIds);
 
   const load = useCallback(async () => {
     if (!supabaseOnline) { setLoading(false); return; }
     setLoading(true); setError(null);
     try {
-      const [s, m, e, p] = await Promise.all([
-        fetchSales(100), fetchStockMovements(undefined, 200), fetchExpenses(), fetchSalePayments(),
+      const s = await fetchSales(100);
+      setSales(s);
+      setRemoteLoaded(true);
+      const [m, e, p] = await Promise.all([
+        fetchStockMovements(undefined, 200), fetchExpenses(), fetchSalePayments(),
       ]);
-      setSales(s); setMovements(m); setExpenses(e); setPayments(p);
+      setMovements(m); setExpenses(e); setPayments(p);
     } catch (e) {
       setError(userMessage(e));
     } finally {
@@ -63,6 +136,26 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
   }, [supabaseOnline]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const synced = [...previousPendingSaleIds.current].some((id) => !pendingSaleIds.has(id));
+    previousPendingSaleIds.current = pendingSaleIds;
+    if (synced && supabaseOnline) void load();
+  }, [load, pendingSaleIds, supabaseOnline]);
+  useEffect(() => {
+    if (!remoteLoaded || !actor.id) return;
+    try {
+      localStorage.setItem(historySalesKey(actor.id), JSON.stringify(sales));
+    } catch (e) {
+      setError(userMessage(e));
+    }
+  }, [actor.id, remoteLoaded, sales]);
+
+  const allSales = useMemo(() => {
+    const pending = pendingOperations.map(pendingSale).filter((sale): sale is Sale => sale !== null);
+    const keys = new Set(sales.map((sale) => sale.idempotency_key).filter((key): key is string => !!key));
+    return [...pending.filter((sale) => !sale.idempotency_key || !keys.has(sale.idempotency_key)), ...sales]
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }, [pendingOperations, sales]);
 
   const pull = usePullToRefresh(async () => {
     await onRefresh?.();
@@ -70,7 +163,6 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
   });
 
   const fmt = (n: number) => (hideAmounts ? '•••• F' : formatFCFA(n));
-  const totalRevenue = useMemo(() => sales.filter((s) => s.status !== 'cancelled').reduce((s, x) => s + x.amount_received, 0), [sales]);
 
   /** « Modifications Stock » : uniquement arrivages et modifications de produits (jamais les ventes). */
   const stockMovements = useMemo(
@@ -86,16 +178,18 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
       | { kind: 'expense'; at: string; expense: Expense }
       | { kind: 'payment'; at: string; payment: SalePayment }
     > = [];
-    for (const s of sales) items.push({ kind: 'sale', at: s.created_at, sale: s });
+    for (const s of allSales) items.push({ kind: 'sale', at: s.created_at, sale: s });
     for (const m of stockMovements) items.push({ kind: 'stock', at: m.created_at, movement: m });
     for (const expense of expenses) items.push({ kind: 'expense', at: expense.created_at, expense });
     for (const payment of payments) items.push({ kind: 'payment', at: payment.created_at, payment });
     return items.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-  }, [sales, stockMovements, expenses, payments]);
+  }, [allSales, stockMovements, expenses, payments]);
 
   async function openDetail(id: string) {
     setDetailOpen(true);
-    setOpenSale(sales.find((s) => s.id === id) ?? null);
+    const sale = allSales.find((s) => s.id === id) ?? null;
+    setOpenSale(sale);
+    if (!supabaseOnline || id.startsWith('offline-')) return;
     try {
       const full = await fetchSaleWithItems(id);
       if (full) setOpenSale(full);
@@ -140,15 +234,15 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
             {cancelled ? <X size={20} /> : credit ? <Wallet size={20} /> : <Check size={20} />}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-extrabold text-slate-800">{cancelled ? 'Vente annulée' : credit ? 'Vente à crédit' : 'Vente effectuée'}</p>
+            <p className="truncate text-sm font-extrabold text-slate-800">{cancelled ? 'Vente annulée' : hasDiscount ? 'Vente avec réduction' : credit ? 'Vente à crédit' : 'Vente effectuée'}</p>
             <p className="truncate text-sm font-semibold text-slate-700">{productLabel(s)}</p>
             <p className="text-xs text-slate-500">{formatDateTime(s.created_at)}</p>
-            {!hideCustomer && !hasDiscount && s.customer_name && <p className="text-xs text-slate-600">Client : {s.customer_name}</p>}
+            {!hideCustomer && !credit && !hasDiscount && s.customer_name && <p className="text-xs text-slate-600">Client : {s.customer_name}</p>}
             {credit && <p className="text-xs font-bold text-red-700">Reste à payer : {fmt(s.balance_due)}</p>}
           </div>
           <div className="text-right">
             <p className={classNames('text-sm font-extrabold', cancelled ? 'text-slate-400 line-through' : hasDiscount ? 'text-red-600' : 'text-slate-900')}>{fmt(s.total)}</p>
-            {hasDiscount && <p className="text-xs font-bold text-red-600 line-through">{fmt(listTotal)}</p>}
+            {hasDiscount && <p className="text-xs font-bold text-slate-900 line-through">{fmt(listTotal)}</p>}
           </div>
           <ChevronRight className="shrink-0 text-slate-300" size={18} />
         </button>
@@ -212,27 +306,15 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
   function renderPayment(payment: SalePayment) {
     return (
       <li key={payment.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-green-100 text-green-700"><Wallet size={20} /></span>
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-yellow-100 text-yellow-700"><Wallet size={20} /></span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-extrabold text-slate-800">Encaissement</p>
+          <p className="truncate text-sm font-extrabold text-slate-800">Encaissement crédit</p>
           <p className="truncate text-sm font-semibold text-slate-700">Vente {payment.sale?.reference ?? 'enregistrée'}</p>
           <p className="text-xs text-slate-500">{formatDateTime(payment.created_at)}</p>
           <p className="truncate text-sm italic text-slate-800">Effectué par {payment.created_by ?? 'Inconnu'}</p>
         </div>
         <p className="shrink-0 text-sm font-extrabold text-green-700">+{fmt(payment.amount)}</p>
       </li>
-    );
-  }
-
-  if (!supabaseOnline) {
-    return (
-      <div className="space-y-4">
-        <PullToRefreshBar distance={pull.distance} refreshing={pull.refreshing} />
-        <h1 className="text-2xl font-extrabold text-slate-800">Historique</h1>
-        <div className="rounded-2xl bg-yellow-50 p-4 text-sm font-semibold text-yellow-800 ring-1 ring-yellow-200">
-          La connexion au serveur est nécessaire pour afficher les ventes, le stock et les dépenses.
-        </div>
-      </div>
     );
   }
 
@@ -258,6 +340,46 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
       idle: 'bg-orange-50 border-orange-200 text-orange-700 hover:bg-orange-100',
     },
   ];
+
+  const searchTerm = searchText(search.trim());
+  const compactTerm = searchTerm.replace(/[^\p{L}\p{N}]/gu, '');
+  const matches = (...values: Array<string | number | null | undefined>) => {
+    if (!searchTerm) return true;
+    const text = searchText(values.filter((value) => value != null).join(' '));
+    const compactText = text.replace(/[^\p{L}\p{N}]/gu, '');
+    return text.includes(searchTerm) || (!!compactTerm && compactText.includes(compactTerm));
+  };
+  const matchesSale = (sale: Sale) => matches(
+    sale.reference, sale.created_by, sale.customer_name, sale.customer_phone,
+    sale.total, sale.list_total, sale.status,
+    (sale.list_total ?? sale.total) > sale.total ? 'réduction vente avec réduction' : 'vente effectuée',
+    ...(sale.sale_items ?? []).map((item) => item.product_name),
+  );
+  const filteredSales = allSales.filter(matchesSale);
+  const filteredCredits = filteredSales.filter((sale) =>
+    (sale.status === 'partial' || sale.balance_due > 0) && !sale.cancelled_at && sale.status !== 'cancelled');
+  const filteredStock = stockMovements.filter((movement) => {
+    const meta = REASON_META[movement.reason] ?? REASON_META.adjustment;
+    return matches(meta.label, movement.product?.name, movement.created_by, movement.note, movement.delta);
+  });
+  const filteredExpenses = expenses.filter((expense) => matches(
+    'dépense', expense.reason, expense.created_by, expense.amount,
+  ));
+  const filteredFeed = feed.filter((item) => {
+    if (item.kind === 'sale') return matchesSale(item.sale);
+    if (item.kind === 'stock') {
+      const meta = REASON_META[item.movement.reason] ?? REASON_META.adjustment;
+      return matches(meta.label, item.movement.product?.name, item.movement.created_by, item.movement.note, item.movement.delta);
+    }
+    if (item.kind === 'expense') return matches('dépense', item.expense.reason, item.expense.created_by, item.expense.amount);
+    return matches('encaissement', item.payment.sale?.reference, item.payment.created_by, item.payment.note, item.payment.amount);
+  });
+  const activeCreditCount = allSales.filter((sale) =>
+    (sale.status === 'partial' || sale.balance_due > 0) && !sale.cancelled_at && sale.status !== 'cancelled').length;
+  const activeCreditBalance = allSales.reduce((sum, sale) =>
+    (sale.status === 'partial' || sale.balance_due > 0) && !sale.cancelled_at && sale.status !== 'cancelled'
+      ? sum + sale.balance_due
+      : sum, 0);
 
   return (
     <div className="space-y-4">
@@ -292,19 +414,29 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
         })}
       </div>
 
-      {tab === 'sales' && (
-        <p className="text-sm text-slate-500">{sales.length} vente(s) · Encaissé : {fmt(totalRevenue)}</p>
-      )}
-      {tab === 'stock' && (
-        <p className="text-sm text-slate-500">{stockMovements.length} mouvement(s) enregistré(s).</p>
-      )}
       {tab === 'credits' && (
-        <p className="text-sm text-slate-500">{sales.filter((sale) => sale.status === 'partial' || sale.balance_due > 0).length} vente(s) à crédit.</p>
-      )}
-      {tab === 'expenses' && (
-        <p className="text-sm text-slate-500">{expenses.length} dépense(s) enregistrée(s).</p>
+        <p className="text-sm font-semibold text-slate-600">
+          {activeCreditCount} crédit(s) en cours. Reste à payer :{' '}
+          <span className="font-extrabold text-red-600">{fmt(activeCreditBalance)}</span>
+        </p>
       )}
 
+      <label className="relative block">
+        <Search className="absolute left-3 top-3 text-slate-400" size={18} />
+        <input
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Rechercher une opération…"
+          inputMode="search"
+          className="w-full rounded-2xl border border-slate-200 bg-white py-3 pl-10 pr-3 text-sm outline-none focus:border-blue-400"
+        />
+      </label>
+
+      {!supabaseOnline && (
+        <p className="rounded-2xl bg-yellow-50 p-3 text-sm font-semibold text-yellow-800 ring-1 ring-yellow-200">
+          Mode hors-ligne : affichage de l’historique enregistré sur cet appareil.
+        </p>
+      )}
       {loading && (
         <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
           {Array.from({ length: 5 }).map((_, i) => <li key={i}><SkeletonRow /></li>)}
@@ -314,11 +446,11 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
 
       {/* Vue par défaut : toutes les catégories, du plus récent au plus ancien */}
       {!loading && tab === null && (
-        feed.length === 0 ? (
+        filteredFeed.length === 0 ? (
           <Empty icon={History} text="Aucune activité enregistrée pour le moment." />
         ) : (
           <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-            {feed.map((item) =>
+            {filteredFeed.map((item) =>
               item.kind === 'sale' ? renderSale(item.sale)
                 : item.kind === 'stock' ? renderMovement(item.movement)
                   : item.kind === 'payment' ? renderPayment(item.payment)
@@ -330,33 +462,32 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
 
       {/* Filtre 1 : Ventes effectuées */}
       {!loading && tab === 'sales' && (
-        sales.length === 0 ? (
+        filteredSales.length === 0 ? (
           <Empty icon={FileText} text="Aucune vente pour le moment." />
         ) : (
-          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{sales.map((sale) => renderSale(sale))}</ul>
+          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{filteredSales.map((sale) => renderSale(sale))}</ul>
         )
       )}
 
       {/* Modifications Stock (arrivages & modifications de produits) */}
       {!loading && tab === 'stock' && (
-        stockMovements.length === 0 ? (
+        filteredStock.length === 0 ? (
           <Empty icon={History} text="Aucune modification de stock enregistrée." />
         ) : (
-          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{stockMovements.map(renderMovement)}</ul>
+          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{filteredStock.map(renderMovement)}</ul>
         )
       )}
       {!loading && tab === 'credits' && (
         (() => {
-          const credits = sales.filter((sale) => sale.status === 'partial' || sale.balance_due > 0);
-          return credits.length === 0
+          return filteredCredits.length === 0
             ? <Empty icon={Wallet} text="Aucune vente à crédit pour le moment." />
-            : <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{credits.map((sale) => renderSale(sale, true))}</ul>;
+            : <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{filteredCredits.map((sale) => renderSale(sale, true))}</ul>;
         })()
       )}
       {!loading && tab === 'expenses' && (
-        expenses.length === 0
+        filteredExpenses.length === 0
           ? <Empty icon={Receipt} text="Aucune dépense enregistrée." />
-          : <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{expenses.map(renderExpense)}</ul>
+          : <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{filteredExpenses.map(renderExpense)}</ul>
       )}
 
       <SaleDetailSheet
