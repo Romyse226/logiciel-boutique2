@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Expense, Sale, SalePayment, StockMovement } from '@/types';
+import type { Expense, Product, Sale, SalePayment, StockMovement } from '@/types';
 import {
   fetchSales, fetchSaleWithItems, fetchStockMovements, cancelSale, fetchExpenses, fetchSalePayments, recordSalePayment, type Actor,
 } from '@/lib/supabase';
@@ -23,6 +23,7 @@ interface Props {
   creditSalesEnabled: boolean;
   actor: Actor;
   userName: string;
+  products: Product[];
   pendingOperations: PendingOperation[];
   /** Tirer vers le bas : synchronise les opérations en attente puis recharge. */
   onRefresh?: () => void | Promise<void>;
@@ -95,7 +96,7 @@ function searchText(value: string): string {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 }
 
-export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, actor, userName, pendingOperations, onRefresh }: Props) {
+export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, actor, userName, products, pendingOperations, onRefresh }: Props) {
   /** null = aucune sélection : toute l'activité est affichée, du plus récent au plus ancien. */
   const [tab, setTab] = useState<TabId | null>(null);
   const [hideAmounts, setHideAmounts] = useState(false);
@@ -125,7 +126,7 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
       setSales(s);
       setRemoteLoaded(true);
       const [m, e, p] = await Promise.all([
-        fetchStockMovements(undefined, 200), fetchExpenses(), fetchSalePayments(),
+        fetchStockMovements(undefined, 0), fetchExpenses(), fetchSalePayments(),
       ]);
       setMovements(m); setExpenses(e); setPayments(p);
     } catch (e) {
@@ -164,11 +165,32 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
 
   const fmt = (n: number) => (hideAmounts ? '•••• F' : formatFCFA(n));
 
-  /** « Modifications Stock » : uniquement arrivages et modifications de produits (jamais les ventes). */
-  const stockMovements = useMemo(
-    () => movements.filter((m) => m.reason === 'arrival' || m.reason === 'adjustment'),
-    [movements],
-  );
+  /** Toutes les opérations stock déjà tracées, sans créer ni dupliquer de mouvement. */
+  const stockMovements = useMemo(() => {
+    const seen = new Set<string>();
+    return movements.filter((movement) => {
+      if (movement.delta === 0 || seen.has(movement.id)) return false;
+      seen.add(movement.id);
+      return true;
+    });
+  }, [movements]);
+
+  /** Rejoue les deltas depuis le stock courant pour obtenir le total après chaque opération. */
+  const stockAfterById = useMemo(() => {
+    const currentTotal = products.reduce((total, product) => {
+      const quantity = Number(product.stock_qty);
+      return Number.isFinite(quantity) ? total + quantity : total;
+    }, 0);
+    let running = currentTotal;
+    const totals = new Map<string, number>();
+    const chronological = [...stockMovements].sort((a, b) =>
+      b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+    for (const movement of chronological) {
+      totals.set(movement.id, running);
+      running -= Number(movement.delta);
+    }
+    return totals;
+  }, [products, stockMovements]);
 
   /** Vue par défaut : ventes et mouvements de stock, du plus récent au plus ancien. */
   const feed = useMemo(() => {
@@ -234,10 +256,12 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
             {cancelled ? <X size={20} /> : credit ? <Wallet size={20} /> : <Check size={20} />}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-extrabold text-slate-800">{cancelled ? 'Vente annulée' : hasDiscount ? 'Vente avec réduction' : credit ? 'Vente à crédit' : 'Vente effectuée'}</p>
+            <p className="truncate text-sm font-extrabold text-slate-800">
+              {cancelled ? 'Vente annulée' : hasDiscount ? 'Vente avec réduction' : credit ? 'Vente à crédit' : 'Encaissement produit'}
+              {!cancelled && !credit && !hasDiscount && s.customer_name ? ` · ${s.customer_name}` : ''}
+            </p>
             <p className="truncate text-sm font-semibold text-slate-700">{productLabel(s)}</p>
             <p className="text-xs text-slate-500">{formatDateTime(s.created_at)}</p>
-            {!hideCustomer && !credit && !hasDiscount && s.customer_name && <p className="text-xs text-slate-600">Client : {s.customer_name}</p>}
             {credit && <p className="text-xs font-bold text-red-700">Reste à payer : {fmt(s.balance_due)}</p>}
           </div>
           <div className="text-right">
@@ -282,9 +306,14 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
           </p>
           <p className="truncate text-sm italic text-slate-800">Effectué par {m.created_by ?? 'Inconnu'}</p>
         </div>
-        <p className={classNames('shrink-0 text-sm font-extrabold', positive ? 'text-green-700' : 'text-blue-700')}>
-          {positive ? '+' : ''}{formatQty(m.delta)}
-        </p>
+        <div className="shrink-0 text-right">
+          <p className={classNames('text-sm font-extrabold', positive ? 'text-green-700' : 'text-blue-700')}>
+            {positive ? '+' : ''}{formatQty(m.delta)}
+          </p>
+          <p className="text-[11px] font-semibold text-slate-500">
+            Stock général : {formatQty(stockAfterById.get(m.id) ?? 0)}
+          </p>
+        </div>
       </li>
     );
   }
@@ -308,8 +337,10 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
       <li key={payment.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-yellow-100 text-yellow-700"><Wallet size={20} /></span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-extrabold text-slate-800">Encaissement crédit</p>
-          <p className="truncate text-sm font-semibold text-slate-700">Vente {payment.sale?.reference ?? 'enregistrée'}</p>
+          <p className="truncate text-sm font-extrabold text-slate-800">
+            Encaissement crédit ({payment.sale?.customer_name ?? 'Client non renseigné'})
+          </p>
+          <p className="truncate text-sm font-semibold text-slate-700">Vente enregistrée</p>
           <p className="text-xs text-slate-500">{formatDateTime(payment.created_at)}</p>
           <p className="truncate text-sm italic text-slate-800">Effectué par {payment.created_by ?? 'Inconnu'}</p>
         </div>
@@ -325,7 +356,7 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
       idle: 'bg-green-50 border-green-200 text-green-700 hover:bg-green-100',
     },
     {
-      id: 'stock', label: 'Modifications Stock', icon: Wrench,
+      id: 'stock', label: 'Modification de stock', icon: Wrench,
       active: 'bg-violet-500 border-violet-500 text-white shadow-lg shadow-violet-500/30',
       idle: 'bg-violet-50 border-violet-200 text-violet-700 hover:bg-violet-100',
     },

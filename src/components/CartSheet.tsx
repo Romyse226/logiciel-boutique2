@@ -4,7 +4,7 @@ import { classNames, formatFCFA, formatQty, vibrate, playBeep } from '@/lib/form
 import { colorOf } from '@/lib/colors';
 import { unitLabel } from '@/lib/product';
 import { ProductImage } from './ProductImage';
-import { X, Trash2, ShoppingCart, Check, ChevronLeft, Loader2 } from 'lucide-react';
+import { X, Trash2, ShoppingCart, Check, ChevronLeft, Loader2, Minus, Plus } from 'lucide-react';
 
 interface Props {
   open: boolean;
@@ -15,6 +15,7 @@ interface Props {
   allowCredits: boolean;
   onClose: () => void;
   onRemove: (key: string) => void;
+  onSetQty: (key: string, quantity: number) => void;
   onConfirm: (details: {
     finalTotal: number;
     isCredit: boolean;
@@ -28,7 +29,7 @@ interface Props {
 
 export function CartSheet({
   open, lines, total, processing, error, allowCredits, onClose,
-  onRemove, onConfirm, onContinueShopping,
+  onRemove, onSetQty, onConfirm, onContinueShopping,
 }: Props) {
   const [adjustingTotal, setAdjustingTotal] = useState(false);
   const [finalTotal, setFinalTotal] = useState(total);
@@ -136,7 +137,26 @@ export function CartSheet({
                         {formatFCFA(l.price)} / {unitLabel(l.unit)}
                       </p>
                       <div className="mt-1.5 flex items-center gap-2">
-                        <span className="text-xs font-semibold text-slate-600">Quantité : {formatQty(l.quantity)}</span>
+                        <span className="text-xs font-semibold text-slate-600">Quantité</span>
+                        <div className="flex items-center rounded-lg bg-white ring-1 ring-slate-200">
+                          <button
+                            type="button"
+                            onClick={() => { vibrate(15); onSetQty(l.key, l.quantity - 1); }}
+                            className="flex h-8 w-8 items-center justify-center text-slate-600 active:scale-90"
+                            aria-label="Diminuer la quantité"
+                          >
+                            <Minus size={15} />
+                          </button>
+                          <span className="min-w-8 text-center text-xs font-extrabold text-slate-800">{formatQty(l.quantity)}</span>
+                          <button
+                            type="button"
+                            onClick={() => { vibrate(15); onSetQty(l.key, l.quantity + 1); }}
+                            className="flex h-8 w-8 items-center justify-center text-slate-600 active:scale-90"
+                            aria-label="Augmenter la quantité"
+                          >
+                            <Plus size={15} />
+                          </button>
+                        </div>
                         <button
                           type="button"
                           onClick={() => { vibrate([20]); playBeep(false); onRemove(l.key); }}
@@ -160,7 +180,7 @@ export function CartSheet({
         </div>
 
         {lines.length > 0 && (
-          <div className="border-t border-slate-100 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+          <div className="border-t border-slate-100 px-4 py-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-600">Total</span>
               <span className="text-xl font-extrabold text-slate-900">{formatFCFA(total)}</span>
