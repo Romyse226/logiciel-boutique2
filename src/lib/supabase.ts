@@ -919,15 +919,35 @@ export async function recordArrival(productId: string, quantity: number, note: s
 // ---------- Stock movements ----------
 export async function fetchStockMovements(productId?: string, limit = 200): Promise<StockMovement[]> {
   if (!supabase) return [];
-  let q = supabase
-    .from('stock_movements')
-    .select('*, product:products(name)')
-    .order('created_at', { ascending: false })
-    .limit(limit);
-  if (productId) q = q.eq('product_id', productId);
-  const { data, error } = await q;
-  if (error) throw error;
-  return (data ?? []) as unknown as StockMovement[];
+  const pageSize = 1000;
+  const rows: StockMovement[] = [];
+
+  if (limit > 0) {
+    let q = supabase
+      .from('stock_movements')
+      .select('*, product:products(name)')
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (productId) q = q.eq('product_id', productId);
+    const { data, error } = await q;
+    if (error) throw error;
+    return (data ?? []) as unknown as StockMovement[];
+  }
+
+  for (let offset = 0; ; offset += pageSize) {
+    let q = supabase
+      .from('stock_movements')
+      .select('*, product:products(name)')
+      .order('created_at', { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (productId) q = q.eq('product_id', productId);
+    const { data, error } = await q;
+    if (error) throw error;
+    const page = (data ?? []) as unknown as StockMovement[];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return rows;
 }
 
 export async function fetchProductStockDetails(productId: string): Promise<{

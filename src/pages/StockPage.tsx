@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import type { Product } from '@/types';
-import { ProductStockDetailSheet } from '@/components/ProductStockDetailSheet';
 import { ProductImage } from '@/components/ProductImage';
 import { STOCK_KINDS, productsOfKind, type StockKind } from '@/components/StockList';
 import { classNames, formatFCFA, formatQty, vibrate } from '@/lib/format';
@@ -28,7 +27,6 @@ export function StockPage({
   const [kind, setKind] = useState<StockKind>('ok');
   const [query, setQuery] = useState('');
   const [editMode, setEditMode] = useState(false);
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const pull = usePullToRefresh(onRefresh);
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -50,7 +48,7 @@ export function StockPage({
             <Pencil size={17} />
           </button>
           <button type="button" onClick={() => (canAddProducts ? onNewProduct() : onNotify('Demande au boss de t’autoriser avant d’effectuer cette action'))} className="flex items-center gap-1 rounded-xl bg-violet-600 px-3 py-2 text-sm font-bold text-white">
-            <Plus size={18} /><span className="hidden sm:inline">Nouveau produit</span><span className="sm:hidden">Nouveau</span>
+            <Plus size={18} /><span className="hidden sm:inline">Nouveau produit</span><span className="sm:hidden">Nouveau produit</span>
           </button>
         </div>
       </div>
@@ -83,12 +81,7 @@ export function StockPage({
             const stock = stockState(product);
             return (
               <li key={product.id} className="flex items-center gap-2 rounded-2xl bg-white p-2 ring-1 ring-slate-200">
-                <button
-                  type="button"
-                  onClick={() => { if (!editMode) setSelectedProduct(product); }}
-                  disabled={editMode}
-                  className={classNames('flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left', !editMode && 'hover:bg-slate-50')}
-                >
+                <div className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left">
                   <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-100 ring-1 ring-slate-200">
                     <ProductImage
                       product={product}
@@ -108,7 +101,7 @@ export function StockPage({
                     {gros > 0 && <span className="block text-xs font-bold text-slate-600">Gros {formatFCFA(gros)}</span>}
                     {detail > 0 && <span className="block text-xs font-bold text-slate-600">Détail {formatFCFA(detail)}</span>}
                   </span>
-                </button>
+                </div>
                 {editMode && (
                   <>
                     <button
@@ -133,10 +126,6 @@ export function StockPage({
             );
           })}
         </ul>
-      )}
-
-      {selectedProduct && (
-        <ProductStockDetailSheet key={selectedProduct.id} product={selectedProduct} storeId={storeId} onClose={() => setSelectedProduct(null)} />
       )}
     </div>
   );

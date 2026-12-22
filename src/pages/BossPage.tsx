@@ -193,8 +193,8 @@ export function BossPage({
       <div className="grid grid-cols-2 gap-3">
         <Kpi icon={Coins} color="bg-green-500" background="bg-green-50/70 ring-green-100" label="Ventes effectuées" value={formatFCFA(salesTotal)} loading={loading} />
         <Kpi icon={Coins} color="bg-violet-500" background="bg-violet-50/70 ring-violet-100" label="Bénéfice" value={profit.complete ? formatFCFA(netProfit) : '—'} loading={loading} />
-        <Kpi icon={Package} color="bg-blue-500" background="bg-blue-50/70 ring-blue-100" label="Stock restant" value={remaining.priced ? formatFCFA(remaining.value) : '—'} loading={false} />
-        <Kpi icon={ShoppingCart} color="bg-orange-500" background="bg-orange-50/70 ring-orange-100" label="Nombre de ventes" value={String(countTotal)} loading={loading} />
+        <Kpi icon={Package} color="bg-blue-500" background="bg-blue-50/70 ring-blue-100" label="Stock actuel" value={remaining.priced ? formatFCFA(remaining.value) : '—'} loading={false} />
+        <Kpi icon={ShoppingCart} color="bg-orange-500" background="bg-orange-50/70 ring-orange-100" label="Nombre des ventes" value={String(countTotal)} loading={loading} />
       </div>
 
       {!supabaseOnline && (

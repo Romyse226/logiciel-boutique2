@@ -11,11 +11,11 @@ import { usePullToRefresh, PullToRefreshBar } from '@/lib/usePullToRefresh';
 import { SaleDetailSheet } from '@/components/SaleDetailSheet';
 import { SkeletonRow } from '@/components/Skeleton';
 import {
-  Check, X, Eye, EyeOff, ChevronRight, FileText, Wrench, Search,
+  Eye, EyeOff, FileText, Wrench, Search,
   ArrowDownCircle, ArrowUpCircle, RotateCcw, ShoppingCart, History, Wallet, Receipt,
 } from 'lucide-react';
 
-type TabId = 'sales' | 'stock' | 'credits' | 'expenses';
+type TabId = 'stock' | 'expenses';
 
 interface Props {
   supabaseOnline: boolean;
@@ -96,7 +96,7 @@ function searchText(value: string): string {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 }
 
-export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, actor, userName, products, pendingOperations, onRefresh }: Props) {
+export function HistoryPage({ supabaseOnline, isGerant, actor, userName, products, pendingOperations, onRefresh }: Props) {
   /** null = aucune sélection : toute l'activité est affichée, du plus récent au plus ancien. */
   const [tab, setTab] = useState<TabId | null>(null);
   const [hideAmounts, setHideAmounts] = useState(false);
@@ -175,40 +175,55 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
     });
   }, [movements]);
 
+  type StockFeedEntry =
+    | { kind: 'movement'; at: string; id: string; movement: StockMovement }
+    | { kind: 'payment'; at: string; id: string; payment: SalePayment };
+
+  const stockFeed = useMemo<StockFeedEntry[]>(() => [
+    ...stockMovements.map((movement) => ({
+      kind: 'movement' as const,
+      at: movement.created_at,
+      id: movement.id,
+      movement,
+    })),
+    ...payments.map((payment) => ({
+      kind: 'payment' as const,
+      at: payment.created_at,
+      id: `payment:${payment.id}`,
+      payment,
+    })),
+  ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()), [payments, stockMovements]);
+
   /** Solde global après chaque mouvement, sans modifier les données historiques. */
   const stockAfterById = useMemo(() => {
     const currentTotal = products.reduce((total, product) => {
       const quantity = Number(product.stock_qty);
       return Number.isFinite(quantity) ? total + quantity : total;
     }, 0);
-    const chronological = [...stockMovements].sort((a, b) =>
-      a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+    const chronological = [...stockFeed].sort((a, b) =>
+      a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
     let running = currentTotal - chronological.reduce(
-      (total, movement) => total + Number(movement.delta),
+      (total, entry) => total + (entry.kind === 'movement' ? Number(entry.movement.delta) : 0),
       0,
     );
     const totals = new Map<string, number>();
-    for (const movement of chronological) {
-      running += Number(movement.delta);
-      totals.set(movement.id, running);
+    for (const entry of chronological) {
+      if (entry.kind === 'movement') running += Number(entry.movement.delta);
+      totals.set(entry.id, running);
     }
     return totals;
-  }, [products, stockMovements]);
+  }, [products, stockFeed]);
 
-  /** Vue par défaut : ventes et mouvements de stock, du plus récent au plus ancien. */
+  /** Vue par défaut : mouvements de stock et dépenses, du plus récent au plus ancien. */
   const feed = useMemo(() => {
     const items: Array<
-      | { kind: 'sale'; at: string; sale: Sale }
       | { kind: 'stock'; at: string; movement: StockMovement }
       | { kind: 'expense'; at: string; expense: Expense }
-      | { kind: 'payment'; at: string; payment: SalePayment }
     > = [];
-    for (const s of allSales) items.push({ kind: 'sale', at: s.created_at, sale: s });
     for (const m of stockMovements) items.push({ kind: 'stock', at: m.created_at, movement: m });
     for (const expense of expenses) items.push({ kind: 'expense', at: expense.created_at, expense });
-    for (const payment of payments) items.push({ kind: 'payment', at: payment.created_at, payment });
     return items.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-  }, [allSales, stockMovements, expenses, payments]);
+  }, [stockMovements, expenses]);
 
   async function openDetail(id: string) {
     setDetailOpen(true);
@@ -238,46 +253,6 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
     return { ok: true };
   }
 
-  /** Libellé produit d'une vente : nom du produit (ou « +N » si plusieurs articles). */
-  function productLabel(s: Sale): string {
-    const items = s.sale_items ?? [];
-    if (items.length === 0) return 'Vente';
-    if (items.length === 1) return items[0].product_name;
-    return `${items[0].product_name} +${items.length - 1} autres`;
-  }
-
-  function renderSale(s: Sale, hideCustomer = false) {
-    const cancelled = s.status === 'cancelled' || !!s.cancelled_at;
-    const credit = s.status === 'partial' || s.balance_due > 0;
-    const listTotal = s.list_total ?? s.total;
-    const hasDiscount = !cancelled && listTotal > s.total;
-    return (
-      <li key={s.id} className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
-        <button type="button" onClick={() => openDetail(s.id)} className="flex w-full items-center gap-3 p-3 text-left">
-          <span className={classNames('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
-            cancelled || credit ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700')}>
-            {cancelled ? <X size={20} /> : credit ? <Wallet size={20} /> : <Check size={20} />}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-extrabold text-slate-800">{cancelled ? 'Vente annulée' : hasDiscount ? 'Vente avec réduction' : credit ? 'Vente à crédit' : 'Vente effectuée'}</p>
-            <p className="truncate text-sm font-semibold text-slate-700">{productLabel(s)}</p>
-            <p className="text-xs text-slate-500">{formatDateTime(s.created_at)}</p>
-            {!hideCustomer && !credit && !hasDiscount && s.customer_name && <p className="text-xs text-slate-600">Client : {s.customer_name}</p>}
-            {credit && <p className="text-xs font-bold text-red-700">Reste à payer : {fmt(s.balance_due)}</p>}
-          </div>
-          <div className="text-right">
-            <p className={classNames('text-sm font-extrabold', cancelled ? 'text-slate-400 line-through' : hasDiscount ? 'text-red-600' : 'text-slate-900')}>{fmt(s.total)}</p>
-            {hasDiscount && <p className="text-xs font-bold text-slate-900 line-through">{fmt(listTotal)}</p>}
-          </div>
-          <ChevronRight className="shrink-0 text-slate-300" size={18} />
-        </button>
-        <div className="border-t border-slate-100 px-3 py-2">
-          <p className="truncate text-sm italic text-slate-800">Effectué par {s.created_by ?? 'Inconnu'}</p>
-        </div>
-      </li>
-    );
-  }
-
   function renderMovement(m: StockMovement) {
     const meta = REASON_META[m.reason] ?? REASON_META.adjustment;
     const Icon = meta.icon;
@@ -288,7 +263,9 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
       .toLowerCase();
     const isProductCreation = m.reason === 'adjustment' && movementNote.includes('creation du produit');
     const title = m.reason === 'sale'
-      ? 'Vente effectuée'
+      ? (allSales.find((sale) => sale.id === m.sale_id)?.status === 'partial'
+          ? 'Vente à crédit'
+          : 'Vente effectuée')
       : m.reason === 'cancellation'
         ? 'Annulation de vente'
         : m.reason === 'adjustment'
@@ -298,27 +275,34 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
       ? null
       : m.note;
     return (
-      <li key={m.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
-        <span className={classNames('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', meta.color)}>
-          <Icon size={20} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-extrabold text-slate-800">{title}</p>
-          <p className="truncate text-sm font-semibold text-slate-700">{m.product?.name ?? 'Produit'}</p>
-          <p className="text-xs text-slate-500">
-            {formatDateTime(m.created_at)}
-            {note ? ` · ${note}` : ''}
-          </p>
-          <p className="truncate text-sm italic text-slate-800">Effectué par {m.created_by ?? 'Inconnu'}</p>
-        </div>
-        <div className="shrink-0 text-right">
-          <p className={classNames('text-sm font-extrabold', positive ? 'text-green-700' : 'text-blue-700')}>
-            {positive ? '+' : '−'}{formatQty(Math.abs(m.delta))}
-          </p>
-          <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
-            Stock global : {formatQty(stockAfterById.get(m.id) ?? 0)}
-          </p>
-        </div>
+      <li key={m.id} className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
+        <button
+          type="button"
+          onClick={() => m.sale_id ? openDetail(m.sale_id) : undefined}
+          className="flex w-full items-center gap-3 p-3 text-left"
+        >
+          <span className={classNames('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', meta.color)}>
+            <Icon size={20} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-extrabold text-slate-800">{title}</p>
+            <p className="truncate text-sm font-semibold text-slate-700">{m.product?.name ?? 'Produit'}</p>
+            <p className="text-xs text-slate-500">
+              {formatDateTime(m.created_at)}
+              {note ? ` · ${note}` : ''}
+            </p>
+            <p className="truncate text-sm italic text-slate-800">Effectué par {m.created_by ?? 'Inconnu'}</p>
+          </div>
+          <div className="shrink-0 text-right">
+            <p className={classNames('text-sm font-extrabold', positive ? 'text-green-700' : 'text-blue-700')}>
+              {positive ? '+' : '−'}{formatQty(Math.abs(m.delta))}
+            </p>
+            <p className="mt-1 text-[10px] font-semibold text-slate-500">Stock actuel :</p>
+            <p className="text-sm font-extrabold text-slate-800">
+              {formatQty(stockAfterById.get(m.id) ?? 0)}
+            </p>
+          </div>
+        </button>
       </li>
     );
   }
@@ -337,37 +321,36 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
     );
   }
 
-  function renderPayment(payment: SalePayment) {
+  function renderStockPayment(payment: SalePayment) {
+    const id = `payment:${payment.id}`;
     return (
       <li key={payment.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-yellow-100 text-yellow-700"><Wallet size={20} /></span>
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-yellow-100 text-yellow-700">
+          <Wallet size={20} />
+        </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-extrabold text-slate-800">Encaissement crédit</p>
+          <p className="truncate text-sm font-extrabold text-slate-800">Encaissement de crédit</p>
           <p className="truncate text-sm font-semibold text-slate-700">Vente {payment.sale?.reference ?? 'enregistrée'}</p>
           <p className="text-xs text-slate-500">{formatDateTime(payment.created_at)}</p>
           <p className="truncate text-sm italic text-slate-800">Effectué par {payment.created_by ?? 'Inconnu'}</p>
         </div>
-        <p className="shrink-0 text-sm font-extrabold text-green-700">+{fmt(payment.amount)}</p>
+        <div className="shrink-0 text-right">
+          <p className="text-sm font-extrabold text-slate-700">0</p>
+          <p className="mt-1 text-[10px] font-semibold text-slate-500">Stock actuel :</p>
+          <p className="text-sm font-extrabold text-slate-800">
+            {formatQty(stockAfterById.get(id) ?? 0)}
+          </p>
+        </div>
       </li>
     );
   }
 
   const TABS: Array<{ id: TabId; label: string; icon: typeof FileText; active: string; idle: string }> = [
     {
-      id: 'sales', label: 'Ventes effectuées', icon: FileText,
-      active: 'bg-green-500 border-green-500 text-white shadow-lg shadow-green-500/30',
-      idle: 'bg-green-50 border-green-200 text-green-700 hover:bg-green-100',
-    },
-    {
       id: 'stock', label: 'Modification de stock', icon: Wrench,
       active: 'bg-violet-500 border-violet-500 text-white shadow-lg shadow-violet-500/30',
       idle: 'bg-violet-50 border-violet-200 text-violet-700 hover:bg-violet-100',
     },
-    ...(creditSalesEnabled ? [{
-      id: 'credits' as const, label: 'Crédits', icon: Wallet,
-      active: 'bg-red-500 border-red-500 text-white shadow-lg shadow-red-500/30',
-      idle: 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100',
-    }] : []),
     {
       id: 'expenses', label: 'Dépenses', icon: Receipt,
       active: 'bg-orange-500 border-orange-500 text-white shadow-lg shadow-orange-500/30',
@@ -383,37 +366,23 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
     const compactText = text.replace(/[^\p{L}\p{N}]/gu, '');
     return text.includes(searchTerm) || (!!compactTerm && compactText.includes(compactTerm));
   };
-  const matchesSale = (sale: Sale) => matches(
-    sale.reference, sale.created_by, sale.customer_name, sale.customer_phone,
-    sale.total, sale.list_total, sale.status,
-    (sale.list_total ?? sale.total) > sale.total ? 'réduction vente avec réduction' : 'vente effectuée',
-    ...(sale.sale_items ?? []).map((item) => item.product_name),
-  );
-  const filteredSales = allSales.filter(matchesSale);
-  const filteredCredits = filteredSales.filter((sale) =>
-    (sale.status === 'partial' || sale.balance_due > 0) && !sale.cancelled_at && sale.status !== 'cancelled');
-  const filteredStock = stockMovements.filter((movement) => {
-    const meta = REASON_META[movement.reason] ?? REASON_META.adjustment;
-    return matches(meta.label, movement.product?.name, movement.created_by, movement.note, movement.delta);
+  const filteredStock = stockFeed.filter((entry) => {
+    if (entry.kind === 'payment') {
+      return matches('encaissement crédit', entry.payment.sale?.reference, entry.payment.created_by, entry.payment.note, entry.payment.amount);
+    }
+    const meta = REASON_META[entry.movement.reason] ?? REASON_META.adjustment;
+    return matches(meta.label, entry.movement.product?.name, entry.movement.created_by, entry.movement.note, entry.movement.delta);
   });
   const filteredExpenses = expenses.filter((expense) => matches(
     'dépense', expense.reason, expense.created_by, expense.amount,
   ));
   const filteredFeed = feed.filter((item) => {
-    if (item.kind === 'sale') return matchesSale(item.sale);
     if (item.kind === 'stock') {
       const meta = REASON_META[item.movement.reason] ?? REASON_META.adjustment;
       return matches(meta.label, item.movement.product?.name, item.movement.created_by, item.movement.note, item.movement.delta);
     }
-    if (item.kind === 'expense') return matches('dépense', item.expense.reason, item.expense.created_by, item.expense.amount);
-    return matches('encaissement', item.payment.sale?.reference, item.payment.created_by, item.payment.note, item.payment.amount);
+    return matches('dépense', item.expense.reason, item.expense.created_by, item.expense.amount);
   });
-  const activeCreditCount = allSales.filter((sale) =>
-    (sale.status === 'partial' || sale.balance_due > 0) && !sale.cancelled_at && sale.status !== 'cancelled').length;
-  const activeCreditBalance = allSales.reduce((sum, sale) =>
-    (sale.status === 'partial' || sale.balance_due > 0) && !sale.cancelled_at && sale.status !== 'cancelled'
-      ? sum + sale.balance_due
-      : sum, 0);
 
   return (
     <div className="space-y-4">
@@ -427,7 +396,7 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
       </div>
 
       {/* Filtres : re-cliquer retire le filtre */}
-      <div className={classNames('grid gap-1.5 sm:gap-2', creditSalesEnabled ? 'grid-cols-4' : 'grid-cols-3')}>
+      <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
         {TABS.map((t) => {
           const Icon = t.icon;
           const active = tab === t.id;
@@ -447,13 +416,6 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
           );
         })}
       </div>
-
-      {tab === 'credits' && (
-        <p className="text-sm font-semibold text-slate-600">
-          {activeCreditCount} crédit(s) en cours. Reste à payer :{' '}
-          <span className="font-extrabold text-red-600">{fmt(activeCreditBalance)}</span>
-        </p>
-      )}
 
       <label className="relative block">
         <Search className="absolute left-3 top-3 text-slate-400" size={18} />
@@ -485,21 +447,11 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
         ) : (
           <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             {filteredFeed.map((item) =>
-              item.kind === 'sale' ? renderSale(item.sale)
-                : item.kind === 'stock' ? renderMovement(item.movement)
-                  : item.kind === 'payment' ? renderPayment(item.payment)
-                    : renderExpense(item.expense),
+              item.kind === 'stock'
+                ? renderMovement(item.movement)
+                : renderExpense(item.expense),
             )}
           </ul>
-        )
-      )}
-
-      {/* Filtre 1 : Ventes effectuées */}
-      {!loading && tab === 'sales' && (
-        filteredSales.length === 0 ? (
-          <Empty icon={FileText} text="Aucune vente pour le moment." />
-        ) : (
-          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{filteredSales.map((sale) => renderSale(sale))}</ul>
         )
       )}
 
@@ -508,15 +460,14 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
         filteredStock.length === 0 ? (
           <Empty icon={History} text="Aucune modification de stock enregistrée." />
         ) : (
-          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{filteredStock.map(renderMovement)}</ul>
+          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+            {filteredStock.map((entry) =>
+              entry.kind === 'movement'
+                ? renderMovement(entry.movement)
+                : renderStockPayment(entry.payment),
+            )}
+          </ul>
         )
-      )}
-      {!loading && tab === 'credits' && (
-        (() => {
-          return filteredCredits.length === 0
-            ? <Empty icon={Wallet} text="Aucune vente à crédit pour le moment." />
-            : <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{filteredCredits.map((sale) => renderSale(sale, true))}</ul>;
-        })()
       )}
       {!loading && tab === 'expenses' && (
         filteredExpenses.length === 0
