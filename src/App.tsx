@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Home, ShoppingCart, History, Crown, Plus, Store as StoreIcon,
-  Check, ArrowRight, LogOut, Pencil, Package, Receipt,
+  Check, ArrowRight, LogOut, Pencil, ShoppingBag, Receipt,
 } from 'lucide-react';
 import { persistentStorage } from '@/lib/persistentStorage';
 import { classNames, formatFCFA, vibrate } from '@/lib/format';
@@ -1198,6 +1198,7 @@ export default function App() {
             creditSalesEnabled={creditSalesEnabled}
             actor={actor}
             userName={sellerName}
+            products={products}
             pendingOperations={offline.pending}
             onRefresh={refreshAll}
           />
@@ -1241,7 +1242,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setCartOpen(true)}
-          className="fixed bottom-28 right-4 z-20 flex items-center gap-2 rounded-full bg-orange-500 px-5 py-3.5 font-bold text-white shadow-xl shadow-orange-500/30 transition hover:bg-orange-600 active:scale-95 sm:right-6 sm:bottom-28"
+          className="fixed bottom-32 right-4 z-20 flex items-center gap-2 rounded-full bg-orange-500 px-5 py-3.5 font-bold text-white shadow-xl shadow-orange-500/30 transition hover:bg-orange-600 active:scale-95 sm:right-6 sm:bottom-32"
         >
           <ShoppingCart size={20} />
           <span>{cartCount} article{cartCount > 1 ? 's' : ''}</span>
@@ -1268,6 +1269,7 @@ export default function App() {
         allowCredits={creditSalesEnabled}
         onClose={() => setCartOpen(false)}
         onRemove={cart.remove}
+        onSetQty={cart.setQuantity}
         onConfirm={handleConfirmSale}
         onContinueShopping={() => setCartOpen(false)}
       />
@@ -1821,7 +1823,7 @@ function HomeView({
       <div className="grid grid-cols-2 gap-3 lg:col-span-2">
         <Tile icon={ShoppingCart} title="Vendre" color="orange" onClick={() => onGo('sell')} />
         <Tile icon={History} title="Historique" color="green" onClick={() => onOpenHistory('sales')} />
-        <Tile icon={Package} title="Stock"  color="blue" onClick={() => onGo('stock')} />
+        <Tile icon={ShoppingBag} title="Produits" color="blue" onClick={() => onGo('stock')} />
         <Tile icon={Receipt} title="Dépenses" color="red" onClick={() => onGo('expenses')} />
       </div>
 

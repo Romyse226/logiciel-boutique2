@@ -16,7 +16,6 @@ export function AddToCartSheet({ product, onClose, onAdd }: Props) {
   const units = useMemo(() => (product ? sellableUnits(product) : []), [product]);
   const [unit, setUnit] = useState<string>('');
   const [qty, setQty] = useState<number>(1);
-  const [qtyInput, setQtyInput] = useState<string>('1');
 
   const needUnitChoice = units.length > 1;
   const showQty = !needUnitChoice || unit !== '';
@@ -27,7 +26,6 @@ export function AddToCartSheet({ product, onClose, onAdd }: Props) {
     if (u.length === 1) setUnit(u[0].unit);
     else setUnit('');
     setQty(1);
-    setQtyInput('1');
   }, [product]);
 
   if (!product) return null;
@@ -42,17 +40,6 @@ export function AddToCartSheet({ product, onClose, onAdd }: Props) {
     let v = Math.floor(n);
     if (v < 0) v = 0;
     setQty(v);
-    setQtyInput(v === 0 ? '' : String(v));
-  }
-
-  function pressDigit(d: string) {
-    vibrate(15);
-    let s = qtyInput;
-    if (d === 'del') s = s.slice(0, -1);
-    else s = s + d;
-    const num = s === '' ? 0 : parseInt(s, 10);
-    setQtyInput(s);
-    setQty(Number.isNaN(num) ? 0 : num);
   }
 
   const lineTotal = selectedPsu ? selectedPsu.price * qty : 0;
@@ -185,20 +172,15 @@ export function AddToCartSheet({ product, onClose, onAdd }: Props) {
                 >
                   <Minus size={22} />
                 </button>
-                <input
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  value={qtyInput}
-                  onChange={(e) => {
-                    const s = e.target.value.replace(/[^0-9]/g, '');
-                    setQtyInput(s);
-                    setQty(s === '' ? 0 : parseInt(s, 10));
-                  }}
+                <div
                   className={classNames(
-                    'min-w-0 flex-1 rounded-xl border-2 text-center text-2xl font-extrabold text-slate-800 outline-none',
-                    qty > 0 ? 'border-slate-200 focus:border-slate-400' : 'border-yellow-300',
+                    'flex min-w-0 flex-1 items-center justify-center rounded-xl border-2 text-center text-2xl font-extrabold text-slate-800',
+                    qty > 0 ? 'border-slate-200' : 'border-yellow-300',
                   )}
-                />
+                  aria-live="polite"
+                >
+                  {qty}
+                </div>
                 <button
                   type="button"
                   onClick={() => commitQty(qty + 1)}
@@ -209,31 +191,14 @@ export function AddToCartSheet({ product, onClose, onAdd }: Props) {
                 </button>
               </div>
 
-              <div className="mt-3 grid grid-cols-3 gap-2">
-                {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((d, i) => {
-                  if (d === '') return <div key={`sp-${i}`} />;
-                  const isDel = d === 'del';
-                  return (
-                    <button
-                      key={d + i}
-                      type="button"
-                      onClick={() => pressDigit(d)}
-                      className={classNames(
-                        'h-12 rounded-xl text-lg font-bold transition active:scale-95',
-                        isDel ? 'bg-slate-100 text-slate-500 hover:bg-slate-200' : 'bg-slate-50 text-slate-700 ring-1 ring-slate-100 hover:bg-slate-100',
-                      )}
-                      aria-label={isDel ? 'Effacer' : d}
-                    >
-                      {isDel ? '⌫' : d}
-                    </button>
-                  );
-                })}
-              </div>
+              <p className="mt-3 text-center text-xs font-semibold text-slate-500">
+                Cliquez sur les boutons + et - pour modifier la quantité du produit.
+              </p>
             </div>
           )}
         </div>
 
-        <div className="border-t border-slate-100 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        <div className="border-t border-slate-100 px-4 py-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
           <button
             type="button"
             disabled={!canAdd}

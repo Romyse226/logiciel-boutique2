@@ -239,7 +239,7 @@ export interface SalePayment {
   note: string | null;
   created_by: string | null;
   created_at: string;
-  sale?: { reference: string } | null;
+  sale?: { reference: string; customer_name: string | null } | null;
 }
 
 export interface RecordSalePaymentResult {
