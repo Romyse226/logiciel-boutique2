@@ -1198,6 +1198,7 @@ export default function App() {
             creditSalesEnabled={creditSalesEnabled}
             actor={actor}
             userName={sellerName}
+            products={products}
             pendingOperations={offline.pending}
             onRefresh={refreshAll}
           />

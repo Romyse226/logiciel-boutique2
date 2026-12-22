@@ -50,7 +50,7 @@ export function StockPage({
             <Pencil size={17} />
           </button>
           <button type="button" onClick={() => (canAddProducts ? onNewProduct() : onNotify('Demande au boss de t’autoriser avant d’effectuer cette action'))} className="flex items-center gap-1 rounded-xl bg-violet-600 px-3 py-2 text-sm font-bold text-white">
-            <Plus size={18} /><span className="hidden sm:inline">Nouveau produit</span><span className="sm:hidden">Nouveau</span>
+            <Plus size={18} /><span className="hidden sm:inline">Nouveau produit</span><span className="sm:hidden">Nouveau produit</span>
           </button>
         </div>
       </div>

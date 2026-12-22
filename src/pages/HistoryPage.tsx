@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Expense, Sale, SalePayment, StockMovement } from '@/types';
+import type { Expense, Product, Sale, SalePayment, StockMovement } from '@/types';
 import {
   fetchSales, fetchSaleWithItems, fetchStockMovements, cancelSale, fetchExpenses, fetchSalePayments, recordSalePayment, type Actor,
 } from '@/lib/supabase';
@@ -23,16 +23,17 @@ interface Props {
   creditSalesEnabled: boolean;
   actor: Actor;
   userName: string;
+  products: Product[];
   pendingOperations: PendingOperation[];
   /** Tirer vers le bas : synchronise les opérations en attente puis recharge. */
   onRefresh?: () => void | Promise<void>;
 }
 
 const REASON_META: Record<string, { label: string; icon: typeof ArrowDownCircle; color: string }> = {
-  arrival:      { label: 'Arrivage de stock',   icon: ArrowDownCircle, color: 'text-green-700 bg-green-100' },
-  sale:         { label: 'Vente',               icon: ShoppingCart,    color: 'text-blue-700 bg-blue-100' },
-  cancellation: { label: 'Annulation',          icon: RotateCcw,       color: 'text-red-700 bg-red-100' },
-  adjustment:   { label: 'Modification de stock', icon: ArrowUpCircle, color: 'text-amber-700 bg-amber-100' },
+  arrival:      { label: 'Arrivage de stock',      icon: ArrowDownCircle, color: 'text-green-700 bg-green-100' },
+  sale:         { label: 'Vente effectuée',        icon: ShoppingCart,    color: 'text-blue-700 bg-blue-100' },
+  cancellation: { label: 'Annulation de vente',    icon: RotateCcw,       color: 'text-red-700 bg-red-100' },
+  adjustment:   { label: 'Modification de stock',  icon: ArrowUpCircle,   color: 'text-amber-700 bg-amber-100' },
 };
 
 function historySalesKey(actorId: string): string {
@@ -95,7 +96,7 @@ function searchText(value: string): string {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 }
 
-export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, actor, userName, pendingOperations, onRefresh }: Props) {
+export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, actor, userName, products, pendingOperations, onRefresh }: Props) {
   /** null = aucune sélection : toute l'activité est affichée, du plus récent au plus ancien. */
   const [tab, setTab] = useState<TabId | null>(null);
   const [hideAmounts, setHideAmounts] = useState(false);
@@ -125,7 +126,7 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
       setSales(s);
       setRemoteLoaded(true);
       const [m, e, p] = await Promise.all([
-        fetchStockMovements(undefined, 200), fetchExpenses(), fetchSalePayments(),
+        fetchStockMovements(undefined, 0), fetchExpenses(), fetchSalePayments(),
       ]);
       setMovements(m); setExpenses(e); setPayments(p);
     } catch (e) {
@@ -164,11 +165,33 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
 
   const fmt = (n: number) => (hideAmounts ? '•••• F' : formatFCFA(n));
 
-  /** « Modifications Stock » : uniquement arrivages et modifications de produits (jamais les ventes). */
-  const stockMovements = useMemo(
-    () => movements.filter((m) => m.reason === 'arrival' || m.reason === 'adjustment'),
-    [movements],
-  );
+  /** Toutes les opérations stock déjà enregistrées, sans créer ni dupliquer de mouvement. */
+  const stockMovements = useMemo(() => {
+    const seen = new Set<string>();
+    return movements.filter((movement) => {
+      if (movement.delta === 0 || seen.has(movement.id)) return false;
+      seen.add(movement.id);
+      return true;
+    });
+  }, [movements]);
+
+  /** Stock global après chaque mouvement, calculé depuis le stock global actuel. */
+  const stockAfterById = useMemo(() => {
+    const currentTotal = products.reduce((total, product) => {
+      const quantity = Number(product.stock_qty);
+      return Number.isFinite(quantity) ? total + quantity : total;
+    }, 0);
+    const chronological = [...stockMovements].sort((a, b) =>
+      a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+    const totalDelta = chronological.reduce((sum, movement) => sum + Number(movement.delta), 0);
+    let running = currentTotal - totalDelta;
+    const totals = new Map<string, number>();
+    for (const movement of chronological) {
+      running += Number(movement.delta);
+      totals.set(movement.id, running);
+    }
+    return totals;
+  }, [products, stockMovements]);
 
   /** Vue par défaut : ventes et mouvements de stock, du plus récent au plus ancien. */
   const feed = useMemo(() => {
@@ -255,36 +278,44 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
 
   function renderMovement(m: StockMovement) {
     const meta = REASON_META[m.reason] ?? REASON_META.adjustment;
-    const Icon = meta.icon;
     const positive = m.delta >= 0;
     const movementNote = (m.note ?? '')
       .normalize('NFD')
       .replace(/\p{Diacritic}/gu, '')
       .toLowerCase();
     const isProductCreation = m.reason === 'adjustment' && movementNote.includes('creation du produit');
-    const title = m.reason === 'adjustment'
-      ? isProductCreation ? 'Création de produit' : 'Modification de stock'
-      : meta.label;
+    const title = m.reason === 'sale'
+      ? 'Vente effectuée'
+      : m.reason === 'cancellation'
+        ? 'Annulation de vente'
+        : m.reason === 'arrival'
+          ? 'Arrivage de stock'
+          : isProductCreation
+            ? 'Création de produit'
+            : meta.label;
     const note = isProductCreation || movementNote.includes('modification du stock')
       ? null
       : m.note;
     return (
       <li key={m.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
-        <span className={classNames('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', meta.color)}>
-          <Icon size={20} />
+        <span className={`min-w-[4.25rem] rounded-xl px-2 py-1.5 text-center text-sm font-extrabold ${
+          positive ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
+        }`}>
+          {positive ? '+' : '−'}{formatQty(Math.abs(m.delta))}
         </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-extrabold text-slate-800">{title}</p>
-          <p className="truncate text-sm font-semibold text-slate-700">{m.product?.name ?? 'Produit'}</p>
-          <p className="text-xs text-slate-500">
-            {formatDateTime(m.created_at)}
-            {note ? ` · ${note}` : ''}
-          </p>
-          <p className="truncate text-sm italic text-slate-800">Effectué par {m.created_by ?? 'Inconnu'}</p>
-        </div>
-        <p className={classNames('shrink-0 text-sm font-extrabold', positive ? 'text-green-700' : 'text-blue-700')}>
-          {positive ? '+' : ''}{formatQty(m.delta)}
-        </p>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-extrabold text-slate-800">{title}</span>
+          <span className="block truncate text-sm font-semibold text-slate-700">{m.product?.name ?? 'Produit'}</span>
+          <span className="block text-sm font-semibold text-slate-700">
+            {formatDateTime(m.created_at)}{note ? ` · ${note}` : ''}
+          </span>
+          <span className="block truncate text-xs italic text-slate-500">
+            Effectuée par : {m.created_by?.trim() || 'Nom non renseigné'}
+          </span>
+        </span>
+        <span className="shrink-0 text-right text-sm font-extrabold text-slate-800">
+          {formatQty(stockAfterById.get(m.id) ?? 0)}
+        </span>
       </li>
     );
   }
@@ -325,7 +356,7 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
       idle: 'bg-green-50 border-green-200 text-green-700 hover:bg-green-100',
     },
     {
-      id: 'stock', label: 'Modifications Stock', icon: Wrench,
+      id: 'stock', label: 'Modification de stock', icon: Wrench,
       active: 'bg-violet-500 border-violet-500 text-white shadow-lg shadow-violet-500/30',
       idle: 'bg-violet-50 border-violet-200 text-violet-700 hover:bg-violet-100',
     },
