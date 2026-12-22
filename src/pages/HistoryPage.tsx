@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Expense, Sale, SalePayment, StockMovement } from '@/types';
+import type { Expense, Product, Sale, SalePayment, StockMovement } from '@/types';
 import {
   fetchSales, fetchSaleWithItems, fetchStockMovements, cancelSale, fetchExpenses, fetchSalePayments, recordSalePayment, type Actor,
 } from '@/lib/supabase';
@@ -23,6 +23,7 @@ interface Props {
   creditSalesEnabled: boolean;
   actor: Actor;
   userName: string;
+  products: Product[];
   pendingOperations: PendingOperation[];
   /** Tirer vers le bas : synchronise les opérations en attente puis recharge. */
   onRefresh?: () => void | Promise<void>;
@@ -95,7 +96,7 @@ function searchText(value: string): string {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 }
 
-export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, actor, userName, pendingOperations, onRefresh }: Props) {
+export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, actor, userName, products, pendingOperations, onRefresh }: Props) {
   /** null = aucune sélection : toute l'activité est affichée, du plus récent au plus ancien. */
   const [tab, setTab] = useState<TabId | null>(null);
   const [hideAmounts, setHideAmounts] = useState(false);
@@ -125,7 +126,7 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
       setSales(s);
       setRemoteLoaded(true);
       const [m, e, p] = await Promise.all([
-        fetchStockMovements(undefined, 200), fetchExpenses(), fetchSalePayments(),
+        fetchStockMovements(undefined, 0), fetchExpenses(), fetchSalePayments(),
       ]);
       setMovements(m); setExpenses(e); setPayments(p);
     } catch (e) {
@@ -164,11 +165,35 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
 
   const fmt = (n: number) => (hideAmounts ? '•••• F' : formatFCFA(n));
 
-  /** « Modifications Stock » : uniquement arrivages et modifications de produits (jamais les ventes). */
-  const stockMovements = useMemo(
-    () => movements.filter((m) => m.reason === 'arrival' || m.reason === 'adjustment'),
-    [movements],
-  );
+  /** Tous les mouvements réels déjà enregistrés par les opérations stock. */
+  const stockMovements = useMemo(() => {
+    const seen = new Set<string>();
+    return movements.filter((movement) => {
+      if (movement.delta === 0 || seen.has(movement.id)) return false;
+      seen.add(movement.id);
+      return true;
+    });
+  }, [movements]);
+
+  /** Solde global après chaque mouvement, sans modifier les données historiques. */
+  const stockAfterById = useMemo(() => {
+    const currentTotal = products.reduce((total, product) => {
+      const quantity = Number(product.stock_qty);
+      return Number.isFinite(quantity) ? total + quantity : total;
+    }, 0);
+    const chronological = [...stockMovements].sort((a, b) =>
+      a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+    let running = currentTotal - chronological.reduce(
+      (total, movement) => total + Number(movement.delta),
+      0,
+    );
+    const totals = new Map<string, number>();
+    for (const movement of chronological) {
+      running += Number(movement.delta);
+      totals.set(movement.id, running);
+    }
+    return totals;
+  }, [products, stockMovements]);
 
   /** Vue par défaut : ventes et mouvements de stock, du plus récent au plus ancien. */
   const feed = useMemo(() => {
@@ -262,9 +287,13 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
       .replace(/\p{Diacritic}/gu, '')
       .toLowerCase();
     const isProductCreation = m.reason === 'adjustment' && movementNote.includes('creation du produit');
-    const title = m.reason === 'adjustment'
-      ? isProductCreation ? 'Création de produit' : 'Modification de stock'
-      : meta.label;
+    const title = m.reason === 'sale'
+      ? 'Vente effectuée'
+      : m.reason === 'cancellation'
+        ? 'Annulation de vente'
+        : m.reason === 'adjustment'
+          ? isProductCreation ? 'Création de produit' : 'Modification de stock'
+          : meta.label;
     const note = isProductCreation || movementNote.includes('modification du stock')
       ? null
       : m.note;
@@ -282,9 +311,14 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
           </p>
           <p className="truncate text-sm italic text-slate-800">Effectué par {m.created_by ?? 'Inconnu'}</p>
         </div>
-        <p className={classNames('shrink-0 text-sm font-extrabold', positive ? 'text-green-700' : 'text-blue-700')}>
-          {positive ? '+' : ''}{formatQty(m.delta)}
-        </p>
+        <div className="shrink-0 text-right">
+          <p className={classNames('text-sm font-extrabold', positive ? 'text-green-700' : 'text-blue-700')}>
+            {positive ? '+' : '−'}{formatQty(Math.abs(m.delta))}
+          </p>
+          <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
+            Stock global : {formatQty(stockAfterById.get(m.id) ?? 0)}
+          </p>
+        </div>
       </li>
     );
   }
@@ -325,7 +359,7 @@ export function HistoryPage({ supabaseOnline, isGerant, creditSalesEnabled, acto
       idle: 'bg-green-50 border-green-200 text-green-700 hover:bg-green-100',
     },
     {
-      id: 'stock', label: 'Modifications Stock', icon: Wrench,
+      id: 'stock', label: 'Modification de stock', icon: Wrench,
       active: 'bg-violet-500 border-violet-500 text-white shadow-lg shadow-violet-500/30',
       idle: 'bg-violet-50 border-violet-200 text-violet-700 hover:bg-violet-100',
     },
