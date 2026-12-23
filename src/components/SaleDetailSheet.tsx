@@ -79,7 +79,7 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col justify-end sm:items-center sm:justify-center">
+    <div className="fixed inset-0 z-50 flex flex-col justify-end pb-[calc(env(safe-area-inset-bottom)+8vh)] sm:items-center sm:justify-center sm:pb-0">
       <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={onClose} aria-hidden />
       <div className="relative z-10 flex max-h-[92vh] w-full max-w-md flex-col rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
@@ -173,7 +173,7 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
         </div>
       </div>
       {paymentDialogOpen && (
-        <div className="fixed inset-0 z-[60] flex flex-col justify-end sm:items-center sm:justify-center" role="dialog" aria-modal="true" aria-labelledby="payment-title">
+        <div className="fixed inset-0 z-[60] flex flex-col justify-end pb-[calc(env(safe-area-inset-bottom)+8vh)] sm:items-center sm:justify-center sm:pb-0" role="dialog" aria-modal="true" aria-labelledby="payment-title">
           <button
             type="button"
             className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"

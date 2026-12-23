@@ -346,6 +346,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
           ? isProductCreation ? 'Création de produit' : 'Modification de stock'
           : meta.label;
     const note = isProductCreation || movementNote.includes('modification du stock')
+      || m.reason === 'cancellation'
       ? null
       : m.note;
     const openMovement = () => {
@@ -451,7 +452,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
           type="button"
           onClick={() => setGenericDetail({
             title: `Encaissement crédit (${customerName || 'Client inconnu'})`,
-            subtitle: `Vente ${payment.sale?.reference ?? 'enregistrée'} · ${fmt(payment.amount)}`,
+            subtitle: `${payment.sale?.reference ?? 'Vente'} · ${fmt(payment.amount)}`,
             date: payment.created_at,
             actor: payment.created_by ?? 'Inconnu',
             note: payment.note,
@@ -463,7 +464,6 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-extrabold text-slate-800">Encaissement crédit ({customerName || 'Client inconnu'})</p>
-            <p className="truncate text-sm font-semibold text-slate-700">Vente {payment.sale?.reference ?? 'enregistrée'}</p>
             <p className="text-xs text-slate-500">{formatDateTime(payment.created_at)}</p>
             {remaining > 0 && <p className="text-xs font-bold text-red-700">Reste à payer : {fmt(remaining)}</p>}
           </div>
@@ -662,7 +662,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
       />
 
       {genericDetail && (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end sm:items-center sm:justify-center" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-50 flex flex-col justify-end pb-[calc(env(safe-area-inset-bottom)+8vh)] sm:items-center sm:justify-center sm:pb-0" role="dialog" aria-modal="true">
           <button type="button" className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setGenericDetail(null)} aria-label="Fermer" />
           <div className="relative z-10 w-full max-w-md rounded-t-3xl bg-white p-4 shadow-2xl sm:rounded-3xl">
             <div className="mb-3 flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
