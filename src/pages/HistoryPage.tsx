@@ -139,7 +139,8 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
       const [m, e, p] = await Promise.all([
         fetchStockMovements(undefined, 0), fetchExpenses(), fetchSalePayments(),
       ]);
-      setMovements(m); setExpenses(e); setPayments(p);
+      setMovements(m); setExpenses(e); setPayments(p.filter((payment) =>
+        payment.note !== 'Avance lors de la vente'));
     } catch (e) {
       setError(userMessage(e));
     } finally {
@@ -447,40 +448,24 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
   function renderPayment(payment: SalePayment) {
     const customerName = payment.sale?.customer_name?.trim();
     const remaining = Number(payment.sale?.balance_due ?? 0);
-    async function openPaymentDetail() {
-      let sale: Sale | null = null;
-      if (supabaseOnline) {
-        try {
-          sale = await fetchSaleWithItems(payment.sale_id);
-        } catch {
-          sale = null;
+    async function openPaymentSale() {
+      if (!supabaseOnline) return;
+      try {
+        const sale = await fetchSaleWithItems(payment.sale_id);
+        if (sale) {
+          setOpenSale(sale);
+          setAllowCancelSale(false);
+          setDetailOpen(true);
         }
+      } catch {
+        /* garde la vue actuelle */
       }
-      const items = sale?.sale_items ?? [];
-      const productName = items.length === 1
-        ? items[0].product_name
-        : items.length > 1
-          ? items.map((item) => item.product_name).join(' · ')
-          : 'Produit';
-      const total = sale?.list_total ?? sale?.total ?? remaining + payment.amount;
-      const balance = sale?.balance_due ?? remaining;
-      setGenericDetail({
-        title: `Encaissement crédit (${customerName || 'Client inconnu'})`,
-        subtitle: productName,
-        date: payment.created_at,
-        actor: payment.created_by ?? 'Inconnu',
-        lines: [
-          { label: 'Total :', value: fmt(total) },
-          { label: 'Encaissement :', value: fmt(payment.amount) },
-          { label: 'Reste à payer :', value: fmt(Math.max(0, balance)) },
-        ],
-      });
     }
     return (
       <li key={payment.id} className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
         <button
           type="button"
-          onClick={() => void openPaymentDetail()}
+          onClick={() => void openPaymentSale()}
           className="flex w-full items-center gap-3 p-3 text-left"
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-yellow-100 text-yellow-700">
@@ -593,7 +578,10 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
             >
               <Icon size={18} strokeWidth={2.6} className="sm:h-5 sm:w-5" />
                 <span
-                  className="text-center"
+                className={classNames(
+                  'text-center',
+                  t.id === 'stock' && !active && 'dark:rounded-lg dark:border dark:border-slate-400 dark:px-2 dark:py-0.5',
+                )}
                   style={t.id === 'sales' && active
                     ? { textShadow: '0 0 1px #0f172a, 0 0 1px #0f172a' }
                     : undefined}
@@ -693,8 +681,8 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
       />
 
       {genericDetail && (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end pb-[calc(env(safe-area-inset-bottom)+8vh)] sm:items-center sm:justify-center sm:pb-0" role="dialog" aria-modal="true">
-          <button type="button" className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setGenericDetail(null)} aria-label="Fermer" />
+        <div className="fixed inset-0 z-50 flex flex-col justify-end sm:items-center sm:justify-center" role="dialog" aria-modal="true">
+          <button type="button" className="absolute inset-0 bg-slate-900/50" onClick={() => setGenericDetail(null)} aria-label="Fermer" />
           <div className="relative z-10 w-full max-w-md rounded-t-3xl bg-white p-4 shadow-2xl sm:rounded-3xl">
             <div className="mb-3 flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div className="min-w-0">

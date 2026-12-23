@@ -226,16 +226,17 @@ export function CartSheet({
               <div className="mb-3 grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  disabled={finalTotal <= 0}
+                  disabled={finalTotal <= 0 || paymentMode === 'credit'}
                   onClick={() => { setCreditError(null); setCreditDialogOpen(true); }}
-                  className={classNames('rounded-xl px-2 py-2 text-xs font-extrabold sm:text-sm disabled:cursor-not-allowed disabled:opacity-50', paymentMode === 'credit' ? 'bg-red-600 text-white' : 'bg-red-50 text-red-700 ring-1 ring-red-200')}
+                  className={classNames('rounded-xl px-2 py-2 text-xs font-extrabold sm:text-sm disabled:cursor-not-allowed disabled:opacity-50 disabled:bg-slate-300 disabled:text-slate-600', paymentMode === 'credit' ? 'bg-red-600 text-white' : 'bg-red-50 text-red-700 ring-1 ring-red-200')}
                 >
                   À crédit
                 </button>
                   <button
                     type="button"
                     onClick={() => setPaymentMode('paid')}
-                    className={classNames('rounded-xl px-2 py-2 text-xs font-extrabold sm:text-sm', paymentMode === 'paid' ? 'bg-green-600 text-white' : 'bg-green-50 text-green-700 ring-1 ring-green-200')}
+                    disabled={paymentMode === 'credit'}
+                    className={classNames('rounded-xl px-2 py-2 text-xs font-extrabold sm:text-sm disabled:cursor-not-allowed disabled:opacity-50 disabled:bg-slate-300 disabled:text-slate-600', paymentMode === 'paid' ? 'bg-green-600 text-white' : 'bg-green-50 text-green-700 ring-1 ring-green-200')}
                   >
                     Tout payé
                   </button>

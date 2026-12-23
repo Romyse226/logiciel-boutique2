@@ -24,11 +24,13 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
   const [paymentNote, setPaymentNote] = useState('');
   const [recordingPayment, setRecordingPayment] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [paymentJustRecorded, setPaymentJustRecorded] = useState(false);
 
   useEffect(() => {
     if (open && sale) {
       setError(null); setShowCancel(false); setCancelReason('');
       setPaymentDialogOpen(false); setPaymentAmount(''); setPaymentNote('');
+      setPaymentJustRecorded(false);
     }
   }, [open, sale]);
 
@@ -70,6 +72,7 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
       setPaymentAmount('');
       setPaymentNote('');
       setPaymentDialogOpen(false);
+      setPaymentJustRecorded(true);
       onRefresh?.();
     } catch (e) {
       setError((e as Error).message);
@@ -79,8 +82,8 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col justify-end pb-[calc(env(safe-area-inset-bottom)+8vh)] sm:items-center sm:justify-center sm:pb-0">
-      <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={onClose} aria-hidden />
+    <div className="fixed inset-0 z-50 flex flex-col justify-end sm:items-center sm:justify-center">
+      <div className="absolute inset-0 bg-slate-900/50" onClick={onClose} aria-hidden />
       <div className="relative z-10 flex max-h-[92vh] w-full max-w-md flex-col rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
           <div className="flex items-center gap-2">
@@ -135,7 +138,7 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
             {sale.balance_due > 0 && <Row label="Reste à payer" value={formatFCFA(sale.balance_due)} />}
           </div>
 
-          {sale.balance_due > 0 && !isCancelled && (
+          {sale.balance_due > 0 && !isCancelled && !paymentJustRecorded && (
             <div>
               <button
                 type="button"
@@ -173,10 +176,10 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
         </div>
       </div>
       {paymentDialogOpen && (
-        <div className="fixed inset-0 z-[60] flex flex-col justify-end pb-[calc(env(safe-area-inset-bottom)+8vh)] sm:items-center sm:justify-center sm:pb-0" role="dialog" aria-modal="true" aria-labelledby="payment-title">
+        <div className="fixed inset-0 z-[60] flex flex-col justify-end sm:items-center sm:justify-center" role="dialog" aria-modal="true" aria-labelledby="payment-title">
           <button
             type="button"
-            className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"
+            className="absolute inset-0 bg-slate-900/50"
             onClick={() => { if (!recordingPayment) setPaymentDialogOpen(false); }}
             aria-label="Fermer"
           />

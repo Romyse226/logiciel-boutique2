@@ -198,7 +198,7 @@ export function BossPage({
       </div>
 
       {/* Filtres de période */}
-      <div className="grid grid-cols-4 gap-1 rounded-2xl bg-slate-100 p-1">
+      <div className="grid grid-cols-4 gap-1 rounded-2xl bg-slate-100 p-1 ring-1 ring-slate-300 dark:ring-slate-400">
         {PERIODS.map((p) => (
           <button
             key={p.id}
@@ -248,11 +248,11 @@ function Kpi({ icon: Icon, color, background, label, value, loading }: {
       <span className={classNames('inline-flex rounded-xl p-2 text-white shadow-sm', color)}>
         <Icon size={20} />
       </span>
-      <p className="mt-2 text-xs font-bold uppercase tracking-wide text-slate-500">{label}</p>
+      <p className="kpi-label mt-2 text-xs font-bold uppercase tracking-wide text-slate-500">{label}</p>
       {loading ? (
         <Skeleton className="mt-2 h-6 w-24" />
       ) : (
-        <p className="mt-0.5 text-xl font-extrabold text-slate-800">{value}</p>
+        <p className="kpi-value mt-0.5 text-xl font-extrabold text-slate-800">{value}</p>
       )}
     </div>
   );
