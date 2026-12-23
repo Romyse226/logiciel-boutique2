@@ -126,3 +126,20 @@ html.dark select {
   color: #f3f4f6;
   background-color: #111827;
 }
+
+html.dark [class*="text-violet-"] {
+  color: #ede9fe !important;
+}
+
+html.dark [class*="text-purple-"] {
+  color: #ede9fe !important;
+}
+
+html.dark .text-red-700,
+html.dark .text-red-800 {
+  color: #fca5a5 !important;
+}
+
+html.dark .text-red-600 {
+  color: #f87171 !important;
+}

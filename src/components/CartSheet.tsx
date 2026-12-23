@@ -197,7 +197,26 @@ export function CartSheet({
                 <button type="button" onClick={() => setFinalTotal((value) => Math.max(0, value - 500))} aria-label="Réduire le total de 500 F" className="flex h-7 w-8 shrink-0 items-center justify-center rounded-full bg-violet-400 font-extrabold text-white">−</button>
                 <label className="flex min-w-0 flex-1 items-center justify-center gap-1">
                   <span className="sr-only">Prix de vente final</span>
-                  <input inputMode="numeric" value={String(finalTotal)} onChange={(event) => setFinalTotal(Math.min(total, Number(event.target.value.replace(/\D/g, '')) || 0))} className="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-slate-800 outline-none" />
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={total}
+                    step={1}
+                    value={String(finalTotal)}
+                    onChange={(event) => {
+                      const raw = event.target.value;
+                      if (raw === '') {
+                        setFinalTotal(0);
+                        return;
+                      }
+                      const numeric = Number(raw);
+                      if (Number.isFinite(numeric)) {
+                        setFinalTotal(Math.max(0, Math.min(total, Math.round(numeric))));
+                      }
+                    }}
+                    className="w-full min-w-0 bg-transparent text-center text-sm font-extrabold text-slate-800 outline-none"
+                  />
                   <span className="shrink-0 text-xs font-bold text-slate-500">F</span>
                 </label>
                 <button type="button" onClick={() => setFinalTotal((value) => Math.min(total, value + 500))} aria-label="Augmenter le total de 500 F" className="flex h-7 w-8 shrink-0 items-center justify-center rounded-full bg-violet-400 font-extrabold text-white">+</button>

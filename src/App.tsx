@@ -649,6 +649,10 @@ export default function App() {
       setSaleError('Le montant final doit être supérieur ou égal à zéro.');
       return;
     }
+    if (details.finalTotal > cart.total) {
+      setSaleError('Le montant final ne peut pas dépasser le total du panier.');
+      return;
+    }
     if (details.isCredit && (!Number.isFinite(details.advanceAmount)
       || details.advanceAmount < 0 || details.advanceAmount > details.finalTotal)) {
       setSaleError('L’avance doit être comprise entre 0 et le montant de la vente.');
@@ -987,7 +991,7 @@ export default function App() {
       if (imageFile) {
         const pid = res.product_id ?? newId;
         try {
-          const url = await uploadProductImage(imageFile, pid, photoCacheVersion);
+          const url = await uploadProductImage(imageFile, pid);
           if (!url) {
             photoWarning = true;
             photoWarningDetail = 'Supabase Storage n’a pas renvoyé d’URL publique.';
@@ -1864,8 +1868,7 @@ function HomeView({
             <Crown size={26} />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-base font-extrabold">Espace Boss</span>
-            <span className="block text-xs text-white/90">Caisse, employés, magasin </span>
+            <span className="block text-xl font-extrabold">Espace Boss</span>
           </span>
           <ArrowRight size={22} className="shrink-0" />
         </button>
@@ -1882,7 +1885,7 @@ function Tile({ icon: Icon, title, subtitle, color, onClick }: {
 }) {
   const c = colorOf(color);
   const iconBackground = title === 'Produits'
-    ? 'bg-yellow-400 text-slate-900 ring-1 ring-slate-700'
+    ? 'bg-yellow-400 text-slate-900 ring-[0.75px] ring-slate-700 md:ring-1'
     : color === 'orange' ? 'bg-[#f97316]' : c.bg;
   return (
     <button type="button" onClick={onClick} className="flex flex-col items-start gap-2 rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-200 transition hover:shadow-md hover:ring-slate-300 active:scale-[0.98]">

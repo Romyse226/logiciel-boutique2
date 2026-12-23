@@ -12,7 +12,7 @@ import { usePullToRefresh, PullToRefreshBar } from '@/lib/usePullToRefresh';
 import { SaleDetailSheet } from '@/components/SaleDetailSheet';
 import { SkeletonRow } from '@/components/Skeleton';
 import {
-  Check, X, Eye, EyeOff, ChevronRight, ChevronLeft, FileText, Wrench, Search,
+  Check, X, Eye, EyeOff, ChevronRight, ChevronLeft, FileText, Package, Search,
   ArrowDownCircle, ArrowUpCircle, RotateCcw, ShoppingCart, History, Wallet, Receipt,
 } from 'lucide-react';
 
@@ -121,6 +121,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
     date: string;
     actor: string;
     note?: string | null;
+    lines?: Array<{ label: string; value: string }>;
   } | null>(null);
   const pendingSaleIds = useMemo(
     () => new Set(pendingOperations.filter((operation) => operation.type === 'sale').map((operation) => operation.id)),
@@ -446,17 +447,40 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
   function renderPayment(payment: SalePayment) {
     const customerName = payment.sale?.customer_name?.trim();
     const remaining = Number(payment.sale?.balance_due ?? 0);
+    async function openPaymentDetail() {
+      let sale: Sale | null = null;
+      if (supabaseOnline) {
+        try {
+          sale = await fetchSaleWithItems(payment.sale_id);
+        } catch {
+          sale = null;
+        }
+      }
+      const items = sale?.sale_items ?? [];
+      const productName = items.length === 1
+        ? items[0].product_name
+        : items.length > 1
+          ? items.map((item) => item.product_name).join(' · ')
+          : 'Produit';
+      const total = sale?.list_total ?? sale?.total ?? remaining + payment.amount;
+      const balance = sale?.balance_due ?? remaining;
+      setGenericDetail({
+        title: `Encaissement crédit (${customerName || 'Client inconnu'})`,
+        subtitle: productName,
+        date: payment.created_at,
+        actor: payment.created_by ?? 'Inconnu',
+        lines: [
+          { label: 'Total :', value: fmt(total) },
+          { label: 'Encaissement :', value: fmt(payment.amount) },
+          { label: 'Reste à payer :', value: fmt(Math.max(0, balance)) },
+        ],
+      });
+    }
     return (
       <li key={payment.id} className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
         <button
           type="button"
-          onClick={() => setGenericDetail({
-            title: `Encaissement crédit (${customerName || 'Client inconnu'})`,
-            subtitle: `${payment.sale?.reference ?? 'Vente'} · ${fmt(payment.amount)}`,
-            date: payment.created_at,
-            actor: payment.created_by ?? 'Inconnu',
-            note: payment.note,
-          })}
+          onClick={() => void openPaymentDetail()}
           className="flex w-full items-center gap-3 p-3 text-left"
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-yellow-100 text-yellow-700">
@@ -486,7 +510,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
       idle: 'bg-green-50 border-green-200 text-green-700 hover:bg-green-100',
     },
     {
-      id: 'stock', label: 'Stock', icon: Wrench,
+      id: 'stock', label: 'Stock', icon: Package,
       active: 'bg-violet-500 border-violet-500 text-white shadow-lg shadow-violet-500/30',
       idle: 'bg-violet-50 border-violet-200 text-violet-700 hover:bg-violet-100',
     },
@@ -568,7 +592,14 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
               )}
             >
               <Icon size={18} strokeWidth={2.6} className="sm:h-5 sm:w-5" />
-              <span className="text-center">{t.label}</span>
+                <span
+                  className="text-center"
+                  style={t.id === 'sales' && active
+                    ? { textShadow: '0 0 1px #0f172a, 0 0 1px #0f172a' }
+                    : undefined}
+                >
+                  {t.label}
+                </span>
             </button>
           );
         })}
@@ -675,6 +706,16 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
               </button>
             </div>
             <p className="text-xs text-slate-500">{formatDateTime(genericDetail.date)}</p>
+            {genericDetail.lines && (
+              <div className="mt-3 space-y-2 rounded-2xl bg-slate-50 p-3 ring-1 ring-slate-100">
+                {genericDetail.lines.map((line) => (
+                  <div key={line.label} className="flex items-center justify-between gap-3 text-sm">
+                    <span className="font-semibold text-slate-600">{line.label}</span>
+                    <span className="font-extrabold text-slate-900">{line.value}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             <p className="mt-2 text-sm italic text-slate-700">Effectué par {genericDetail.actor}</p>
             {genericDetail.note && <p className="mt-2 break-words rounded-xl bg-slate-50 p-3 text-sm text-slate-700 ring-1 ring-slate-100">{genericDetail.note}</p>}
           </div>

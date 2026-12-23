@@ -57,6 +57,7 @@ export interface AuthenticatedEmployee {
   name: string;
   phone: string | null;
   is_owner: boolean;
+  is_co_owner: boolean;
   status: EmployeeStatus;
   suspended_by: string | null;
   can_edit_catalog: boolean;
@@ -72,6 +73,7 @@ export interface InviteResult {
   name?: string;
   token?: string;
   is_owner?: boolean;
+  is_co_owner?: boolean;
   status?: EmployeeStatus;
   /** Nom du boss qui a suspendu l'accès (renvoyé par employee_state). */
   suspended_by?: string | null;
@@ -322,10 +324,12 @@ interface EmployeeRow {
   role: string | null;
   is_active: boolean;
   can_edit_catalog: boolean;
+  can_add_products?: boolean;
+  is_co_owner?: boolean;
   created_at: string;
 }
 
-const EMPLOYEE_COLUMNS = 'id, name, phone, role, is_active, can_edit_catalog, created_at';
+const EMPLOYEE_COLUMNS = 'id, name, phone, role, is_active, can_edit_catalog, can_add_products, is_co_owner, created_at';
 
 function newInviteToken(): string {
   const bytes = new Uint8Array(24);
@@ -347,7 +351,8 @@ function decodeEmployeeRow(row: EmployeeRow): Employee {
     phone: row.phone ?? null,
     status: encoded ? (parts[1] as EmployeeStatus) : row.is_active ? 'active' : 'suspended',
     can_edit_catalog: !!row.can_edit_catalog,
-    can_add_products: encoded && parts[2] === '1',
+    can_add_products: row.can_add_products ?? (encoded && parts[2] === '1'),
+    is_co_owner: !!row.is_co_owner,
     access_token: encoded ? parts.slice(3).join('.') : row.id,
     created_at: row.created_at,
   };
@@ -460,6 +465,7 @@ async function acceptInviteDirect(token: string): Promise<InviteResult> {
     name: employee.name,
     token: employee.access_token,
     is_owner: false,
+    is_co_owner: employee.is_co_owner,
     status: 'active',
     can_edit_catalog: employee.can_edit_catalog,
     can_add_products: employee.can_add_products,
@@ -479,6 +485,7 @@ async function employeeStateDirect(actor: Actor): Promise<InviteResult> {
     name: employee.name,
     token: employee.access_token,
     is_owner: false,
+    is_co_owner: employee.is_co_owner,
     status: employee.status,
     suspended_by: employee.suspended_by ?? null,
     can_edit_catalog: employee.can_edit_catalog,
@@ -507,7 +514,7 @@ export async function listEmployees(actor: Actor): Promise<{ ok: boolean; employ
 
 export async function createEmployee(
   actor: Actor,
-  input: { name: string; phone: string | null; canEditCatalog: boolean; canAddProducts: boolean },
+  input: { name: string; phone: string | null; canEditCatalog: boolean; canAddProducts: boolean; isCoOwner?: boolean },
 ): Promise<{ ok: boolean; employee?: Employee; error?: string }> {
   if (!supabase) return { ok: false, error: 'Supabase non configuré' };
   if (actor.id) {
@@ -518,6 +525,7 @@ export async function createEmployee(
       p_phone: input.phone,
       p_can_edit: input.canEditCatalog,
       p_can_add: input.canAddProducts,
+      p_is_co_owner: input.isCoOwner ?? false,
     });
     if (!error) return data as unknown as { ok: boolean; employee?: Employee; error?: string };
     return { ok: false, error: isMissingRpc(error) ? 'La base doit être mise à jour avant de gérer les employés.' : error.message };
@@ -759,6 +767,7 @@ export async function registerSale(input: RegisterSaleInput): Promise<RegisterSa
     p_idempotency_key: input.idempotencyKey,
     p_items: input.items,
     p_amount_received: input.amountReceived,
+    p_final_total: input.finalTotal ?? null,
     p_customer_name: input.customerName ?? null,
     p_customer_phone: input.customerPhone ?? null,
     p_note: input.note ?? null,
