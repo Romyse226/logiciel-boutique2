@@ -404,7 +404,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
           {stockFilter && (
             <div className="shrink-0 text-right">
               <p className={classNames('mt-1 text-[10px] text-slate-500', latest ? 'font-extrabold' : 'font-semibold')}>
-                {latest ? 'Stock actuel :' : 'Stock :'}
+                {latest ? 'Stock actuel :' : 'Stock resté :'}
               </p>
               <p className={classNames('mt-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm text-slate-800', latest ? 'font-extrabold' : 'font-semibold')}>
                 {fmt(stockAfterById.get(m.id) ?? 0)}
@@ -576,15 +576,27 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
                 active ? classNames(t.active, 'scale-[1.03]') : t.idle,
               )}
             >
-              <Icon size={18} strokeWidth={2.6} className="sm:h-5 sm:w-5" />
+              <Icon
+                size={18}
+                strokeWidth={2.6}
+                className={classNames(
+                  'sm:h-5 sm:w-5',
+                  t.id === 'stock' && !active && 'dark:text-violet-950',
+                )}
+                style={t.id === 'stock' && !active ? { color: '#4c1d95' } : undefined}
+              />
                 <span
                 className={classNames(
                   'text-center',
-                  t.id === 'stock' && !active && 'dark:rounded-lg dark:border dark:border-slate-400 dark:px-2 dark:py-0.5',
+                  t.id === 'stock' && !active && 'dark:text-violet-950',
                 )}
-                  style={t.id === 'sales' && active
-                    ? { textShadow: '0 0 1px #0f172a, 0 0 1px #0f172a' }
-                    : undefined}
+                  style={
+                    t.id === 'sales' && active
+                      ? { textShadow: '0 0 1px #0f172a, 0 0 1px #0f172a' }
+                      : t.id === 'stock' && !active
+                        ? { color: '#4c1d95' }
+                        : undefined
+                  }
                 >
                   {t.label}
                 </span>
