@@ -15,6 +15,7 @@ interface Props {
   allowCredits: boolean;
   onClose: () => void;
   onRemove: (key: string) => void;
+  onSetQuantity: (key: string, quantity: number) => void;
   onConfirm: (details: {
     finalTotal: number;
     isCredit: boolean;
@@ -28,7 +29,7 @@ interface Props {
 
 export function CartSheet({
   open, lines, total, processing, error, allowCredits, onClose,
-  onRemove, onConfirm, onContinueShopping,
+  onRemove, onSetQuantity, onConfirm, onContinueShopping,
 }: Props) {
   const [adjustingTotal, setAdjustingTotal] = useState(false);
   const [finalTotal, setFinalTotal] = useState(total);
@@ -137,14 +138,32 @@ export function CartSheet({
                       </p>
                       <div className="mt-1.5 flex items-center gap-2">
                         <span className="text-xs font-semibold text-slate-600">Quantité : {formatQty(l.quantity)}</span>
+                        <div className="ml-auto flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onSetQuantity(l.key, Math.max(0, l.quantity - 1))}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-700 ring-1 ring-slate-200 active:scale-90"
+                            aria-label="Diminuer la quantité"
+                          >
+                            −
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onSetQuantity(l.key, l.quantity + 1)}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-700 ring-1 ring-slate-200 active:scale-90"
+                            aria-label="Augmenter la quantité"
+                          >
+                            +
+                          </button>
                         <button
                           type="button"
                           onClick={() => { vibrate([20]); playBeep(false); onRemove(l.key); }}
-                          className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg bg-red-50 text-red-600 ring-1 ring-red-100 active:scale-90"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-50 text-red-600 ring-1 ring-red-100 active:scale-90"
                           aria-label="Retirer"
                         >
                           <Trash2 size={16} />
                         </button>
+                        </div>
                       </div>
                     </div>
                     <div className="text-right">

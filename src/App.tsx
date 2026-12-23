@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Home, ShoppingCart, History, Crown, Plus, Store as StoreIcon,
-  Check, ArrowRight, LogOut, Pencil, Package, Receipt,
+  Check, ArrowRight, LogOut, Pencil, Package, Receipt, Boxes, Eye, EyeOff,
 } from 'lucide-react';
 import { persistentStorage } from '@/lib/persistentStorage';
 import { classNames, formatFCFA, vibrate } from '@/lib/format';
@@ -156,6 +156,7 @@ export default function App() {
   const [productEditMode, setProductEditMode] = useState(false);
   const [bossScreen, setBossScreen] = useState<BossScreen>('dashboard');
   const [creditSalesEnabled, setCreditSalesEnabled] = useState(false);
+  const [darkTheme, setDarkTheme] = useState<boolean>(() => persistentStorage.getItem('quincaillerie.theme') === 'dark');
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [store, setStore] = useState<StoreInfo | null>(null);
@@ -172,6 +173,12 @@ export default function App() {
   const [online, setOnline] = useState<boolean>(isSupabaseConfigured);
   /** Nom du boss qui a retiré l'accès : non nul = écran de blocage total (aucune navigation). */
   const [suspendedBy, setSuspendedBy] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkTheme);
+    document.documentElement.style.colorScheme = darkTheme ? 'dark' : 'light';
+    persistentStorage.setItem('quincaillerie.theme', darkTheme ? 'dark' : 'light');
+  }, [darkTheme]);
 
   const [selected, setSelected] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
@@ -1194,6 +1201,7 @@ export default function App() {
         ) : tab === 'history' ? (
           <HistoryPage
             supabaseOnline={effectiveOnline}
+            onBack={() => go('home')}
             isGerant={isGerant}
             creditSalesEnabled={creditSalesEnabled}
             actor={actor}
@@ -1218,7 +1226,7 @@ export default function App() {
             />
           )
         ) : tab === 'expenses' ? (
-          <ExpensesPage supabaseOnline={effectiveOnline} />
+          <ExpensesPage supabaseOnline={effectiveOnline} onBack={() => go('home')} />
         ) : tab === 'boss' ? (
           bossScreen === 'employees' ? (
             <EmployeesPage actor={actor} onBack={() => setBossScreen('dashboard')} onNotify={notify} />
@@ -1231,6 +1239,8 @@ export default function App() {
               onBack={() => setBossScreen('dashboard')}
               creditSalesEnabled={creditSalesEnabled}
               onCreditSalesEnabledChange={updateCreditSalesEnabled}
+              darkTheme={darkTheme}
+              onDarkThemeChange={setDarkTheme}
               products={products}
               storeId={store?.id ?? null}
             />
@@ -1242,7 +1252,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setCartOpen(true)}
-          className="fixed bottom-28 right-4 z-20 flex items-center gap-2 rounded-full bg-orange-500 px-5 py-3.5 font-bold text-white shadow-xl shadow-orange-500/30 transition hover:bg-orange-600 active:scale-95 sm:right-6 sm:bottom-28"
+          className="fixed bottom-24 right-4 z-20 flex items-center gap-2 rounded-full bg-orange-500 px-5 py-3.5 font-bold text-white shadow-xl shadow-orange-500/30 transition hover:bg-orange-600 active:scale-95 sm:right-6 sm:bottom-24"
         >
           <ShoppingCart size={20} />
           <span>{cartCount} article{cartCount > 1 ? 's' : ''}</span>
@@ -1269,6 +1279,7 @@ export default function App() {
         allowCredits={creditSalesEnabled}
         onClose={() => setCartOpen(false)}
         onRemove={cart.remove}
+        onSetQuantity={cart.setQuantity}
         onConfirm={handleConfirmSale}
         onContinueShopping={() => setCartOpen(false)}
       />
@@ -1409,6 +1420,7 @@ function AuthPage({
   const [step, setStep] = useState<Step>(host.root ? 'signup' : 'login');
   const [phone, setPhone] = useState('');
   const [pin, setPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState('');
   const [recoveryToken, setRecoveryToken] = useState('');
   const [storeName, setStoreName] = useState('');
@@ -1571,16 +1583,21 @@ function AuthPage({
             </label>
             <label className="mt-3 block">
               <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Code PIN (4 chiffres)</span>
-              <input
-                value={pin}
-                onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 4))}
-                inputMode="numeric"
-                type="password"
-                autoComplete="off"
-                maxLength={4}
-                placeholder="••••"
-                className="w-full rounded-xl border border-slate-200 px-3 py-3 text-center text-xl tracking-[0.5em] outline-none focus:border-orange-400"
-              />
+              <div className="flex items-center rounded-xl border border-slate-200 focus-within:border-orange-400">
+                <input
+                  value={pin}
+                  onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                  inputMode="numeric"
+                  type={showPin ? 'text' : 'password'}
+                  autoComplete="off"
+                  maxLength={4}
+                  placeholder="••••"
+                  className="min-w-0 flex-1 rounded-l-xl bg-transparent px-3 py-3 text-center text-xl tracking-[0.5em] outline-none"
+                />
+                <button type="button" onClick={() => setShowPin((value) => !value)} className="mr-1 rounded-lg p-2 text-slate-500" aria-label={showPin ? 'Masquer le PIN' : 'Afficher le PIN'}>
+                  {showPin ? <Eye size={20} /> : <EyeOff size={20} />}
+                </button>
+              </div>
             </label>
             <button
               type="button"
@@ -1617,16 +1634,21 @@ function AuthPage({
             </label>
             <label className="mt-3 block">
               <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Code PIN (4 chiffres)</span>
-              <input
-                value={pin}
-                onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 4))}
-                inputMode="numeric"
-                type="password"
-                autoComplete="off"
-                maxLength={4}
-                placeholder="••••"
-                className="w-full rounded-xl border border-slate-200 px-3 py-3 text-center text-xl tracking-[0.5em] outline-none focus:border-orange-400"
-              />
+              <div className="flex items-center rounded-xl border border-slate-200 focus-within:border-orange-400">
+                <input
+                  value={pin}
+                  onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                  inputMode="numeric"
+                  type={showPin ? 'text' : 'password'}
+                  autoComplete="off"
+                  maxLength={4}
+                  placeholder="••••"
+                  className="min-w-0 flex-1 rounded-l-xl bg-transparent px-3 py-3 text-center text-xl tracking-[0.5em] outline-none"
+                />
+                <button type="button" onClick={() => setShowPin((value) => !value)} className="mr-1 rounded-lg p-2 text-slate-500" aria-label={showPin ? 'Masquer le PIN' : 'Afficher le PIN'}>
+                  {showPin ? <Eye size={20} /> : <EyeOff size={20} />}
+                </button>
+              </div>
             </label>
             <button type="button" onClick={submitSignup} disabled={busy || pin.length !== 4 || !storeName.trim() || !ownerName.trim() || !phone.trim()} className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-orange-500 to-orange-600 px-4 py-3.5 text-base font-bold text-white shadow disabled:opacity-60">
               <Check size={20} /> {busy ? 'Création…' : 'Commencer'}
@@ -1710,16 +1732,21 @@ function AuthPage({
           <>
             <label className="mt-6 block">
               <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Nouveau PIN (4 chiffres)</span>
-              <input
-                value={pin}
-                onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 4))}
-                inputMode="numeric"
-                type="password"
-                autoComplete="new-password"
-                maxLength={4}
-                placeholder="••••"
-                className="w-full rounded-xl border border-slate-200 px-3 py-3 text-center text-xl tracking-[0.5em] outline-none focus:border-orange-400"
-              />
+              <div className="flex items-center rounded-xl border border-slate-200 focus-within:border-orange-400">
+                <input
+                  value={pin}
+                  onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                  inputMode="numeric"
+                  type={showPin ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  maxLength={4}
+                  placeholder="••••"
+                  className="min-w-0 flex-1 rounded-l-xl bg-transparent px-3 py-3 text-center text-xl tracking-[0.5em] outline-none"
+                />
+                <button type="button" onClick={() => setShowPin((value) => !value)} className="mr-1 rounded-lg p-2 text-slate-500" aria-label={showPin ? 'Masquer le PIN' : 'Afficher le PIN'}>
+                  {showPin ? <Eye size={20} /> : <EyeOff size={20} />}
+                </button>
+              </div>
             </label>
             <button
               type="button"
@@ -1822,7 +1849,7 @@ function HomeView({
       <div className="grid grid-cols-2 gap-3 lg:col-span-2">
         <Tile icon={ShoppingCart} title="Vendre" color="orange" onClick={() => onGo('sell')} />
         <Tile icon={History} title="Historique" color="green" onClick={() => onOpenHistory('sales')} />
-        <Tile icon={Package} title="Stock"  color="blue" onClick={() => onGo('stock')} />
+        <Tile icon={Boxes} title="Produits"  color="blue" onClick={() => onGo('stock')} />
         <Tile icon={Receipt} title="Dépenses" color="red" onClick={() => onGo('expenses')} />
       </div>
 

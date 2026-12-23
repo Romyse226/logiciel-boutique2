@@ -12,7 +12,7 @@ import { usePullToRefresh, PullToRefreshBar } from '@/lib/usePullToRefresh';
 import { SaleDetailSheet } from '@/components/SaleDetailSheet';
 import { SkeletonRow } from '@/components/Skeleton';
 import {
-  Check, X, Eye, EyeOff, ChevronRight, FileText, Wrench, Search,
+  Check, X, Eye, EyeOff, ChevronRight, ChevronLeft, FileText, Wrench, Search,
   ArrowDownCircle, ArrowUpCircle, RotateCcw, ShoppingCart, History, Wallet, Receipt,
 } from 'lucide-react';
 
@@ -20,6 +20,7 @@ type TabId = 'sales' | 'stock' | 'expenses';
 
 interface Props {
   supabaseOnline: boolean;
+  onBack: () => void;
   isGerant: boolean;
   creditSalesEnabled: boolean;
   actor: Actor;
@@ -97,7 +98,7 @@ function searchText(value: string): string {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 }
 
-export function HistoryPage({ supabaseOnline, isGerant, actor, userName, products, pendingOperations, onRefresh }: Props) {
+export function HistoryPage({ supabaseOnline, isGerant, actor, userName, products, pendingOperations, onRefresh, onBack }: Props) {
   /** null = aucune sélection : toute l'activité est affichée, du plus récent au plus ancien. */
   const [tab, setTab] = useState<TabId | null>(null);
   const [hideAmounts, setHideAmounts] = useState(false);
@@ -444,12 +445,13 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
 
   function renderStockPayment(payment: SalePayment) {
     const id = `payment:${payment.id}`;
+    const customerName = payment.sale?.customer_name?.trim();
     return (
       <li key={payment.id} className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
         <button
           type="button"
           onClick={() => setGenericDetail({
-            title: 'Encaissement de crédit',
+            title: `Encaissement crédit (${customerName || 'Client inconnu'})`,
             subtitle: `Vente ${payment.sale?.reference ?? 'enregistrée'} · ${fmt(payment.amount)}`,
             date: payment.created_at,
             actor: payment.created_by ?? 'Inconnu',
@@ -461,7 +463,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
             0
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-extrabold text-slate-800">Encaissement de crédit</p>
+            <p className="truncate text-sm font-extrabold text-slate-800">Encaissement crédit ({customerName || 'Client inconnu'})</p>
             <p className="truncate text-sm font-semibold text-slate-700">Vente {payment.sale?.reference ?? 'enregistrée'}</p>
             <p className="text-xs text-slate-500">{formatDateTime(payment.created_at)}</p>
             <p className="truncate text-sm italic text-slate-800">Effectué par {payment.created_by ?? 'Inconnu'}</p>
@@ -534,7 +536,12 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
       <PullToRefreshBar distance={pull.distance} refreshing={pull.refreshing} />
 
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-extrabold text-slate-800">Historique</h1>
+        <div className="flex min-w-0 items-center gap-2">
+          <button type="button" onClick={onBack} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 ring-1 ring-slate-200" aria-label="Retour">
+            <ChevronLeft size={22} />
+          </button>
+          <h1 className="text-2xl font-extrabold text-slate-800">Historique</h1>
+        </div>
         <button type="button" onClick={() => setHideAmounts((v) => !v)} className="rounded-xl bg-slate-100 p-2.5 text-slate-600" aria-label="Masquer montants">
           {hideAmounts ? <EyeOff size={0} /> : <Eye size={0} />}
         </button>
@@ -579,7 +586,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
         </p>
       )}
       {loading && (
-        <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-2">
           {Array.from({ length: 5 }).map((_, i) => <li key={i}><SkeletonRow /></li>)}
         </ul>
       )}
@@ -590,7 +597,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
         filteredFeed.length === 0 ? (
           <Empty icon={History} text="Aucune activité enregistrée pour le moment." />
         ) : (
-          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-2">
             {filteredFeed.map((item) =>
               item.kind === 'sale'
                 ? renderSale(item.sale)
@@ -607,7 +614,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
         filteredSales.length === 0 ? (
           <Empty icon={FileText} text="Aucune vente pour le moment." />
         ) : (
-          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{filteredSales.map((sale) => renderSale(sale))}</ul>
+          <ul className="grid grid-cols-1 gap-2">{filteredSales.map((sale) => renderSale(sale))}</ul>
         )
       )}
 
@@ -616,7 +623,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
         filteredStock.length === 0 ? (
           <Empty icon={History} text="Aucune modification de stock enregistrée." />
         ) : (
-          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-2">
             {filteredStock.map((entry) =>
               entry.kind === 'movement'
                 ? renderMovement(entry.movement, true)
@@ -628,7 +635,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
       {!loading && tab === 'expenses' && (
         filteredExpenses.length === 0
           ? <Empty icon={Receipt} text="Aucune dépense enregistrée." />
-          : <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">{filteredExpenses.map(renderExpense)}</ul>
+          : <ul className="grid grid-cols-1 gap-2">{filteredExpenses.map(renderExpense)}</ul>
       )}
 
       <SaleDetailSheet

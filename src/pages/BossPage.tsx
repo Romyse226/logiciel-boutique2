@@ -53,11 +53,14 @@ interface Props {
   onCreditSalesEnabledChange: (enabled: boolean) => void;
   onOpenSettings: () => void;
   onBack: () => void;
+  darkTheme: boolean;
+  onDarkThemeChange: (enabled: boolean) => void;
 }
 
 export function BossPage({
   supabaseOnline, onOpenEmployees, products, storeId, screen,
   creditSalesEnabled, onCreditSalesEnabledChange, onOpenSettings, onBack,
+  darkTheme, onDarkThemeChange,
 }: Props) {
   const [period, setPeriod] = useState<Period>('today');
   const [sales, setSales] = useState<Sale[]>([]);
@@ -139,12 +142,14 @@ export function BossPage({
   if (screen === 'settings') {
     return (
       <div className="space-y-4">
-        <button type="button" onClick={onBack} className="flex items-center gap-1 rounded-xl bg-white px-3 py-2 text-sm font-bold text-slate-600 ring-1 ring-slate-200">
-          <ChevronLeft size={18} /> Retour
-        </button>
-        <div className="flex items-center gap-2">
-          <Settings className="text-slate-700" size={24} />
-          <h1 className="text-2xl font-extrabold text-slate-800">Paramètres</h1>
+        <div className="sticky top-[68px] z-20 -mx-4 flex items-center gap-2 border-b border-slate-200 bg-slate-50/95 px-4 py-2 backdrop-blur">
+          <button type="button" onClick={onBack} className="flex items-center gap-1 rounded-xl bg-white px-3 py-2 text-sm font-bold text-slate-600 ring-1 ring-slate-200">
+            <ChevronLeft size={18} /> Retour
+          </button>
+          <div className="flex items-center gap-2">
+            <Settings className="text-slate-700" size={24} />
+            <h1 className="text-2xl font-extrabold text-slate-800">Paramètres</h1>
+          </div>
         </div>
         <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl bg-white p-4 ring-1 ring-slate-200">
           <span className="min-w-0">
@@ -155,6 +160,18 @@ export function BossPage({
             type="checkbox"
             checked={creditSalesEnabled}
             onChange={(event) => onCreditSalesEnabledChange(event.target.checked)}
+            className="h-6 w-6 shrink-0 accent-violet-600"
+          />
+        </label>
+        <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+          <span className="min-w-0">
+            <span className="block text-base font-extrabold text-slate-800">Activer le thème sombre</span>
+            <span className="mt-1 block text-xs text-slate-500">Applique un thème sombre uniquement à cet appareil</span>
+          </span>
+          <input
+            type="checkbox"
+            checked={darkTheme}
+            onChange={(event) => onDarkThemeChange(event.target.checked)}
             className="h-6 w-6 shrink-0 accent-violet-600"
           />
         </label>

@@ -119,8 +119,7 @@ export function SellPage({
       )}
 
       <div className="flex items-center gap-2">
-        {/* Mobile : barre inchangée (280 px max). PC / tablette : barre élargie. */}
-        <div className="relative w-full max-w-[280px] sm:max-w-[560px] sm:flex-1">
+        <div className="relative w-full flex-1">
           <Search className="absolute left-3 top-3.5 text-slate-400" size={18} />
           <input
             value={query}

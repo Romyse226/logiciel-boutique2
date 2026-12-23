@@ -69,6 +69,11 @@ button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 /* Smooth scrolling */
 * { -webkit-overflow-scrolling: touch; }
 
-@media (prefers-color-scheme: dark) {
-  :root { color-scheme: light; }
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body {
+  background: #0f172a;
+  color: #e2e8f0;
 }

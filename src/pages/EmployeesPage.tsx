@@ -141,7 +141,7 @@ export function EmployeesPage({ actor, onBack, onNotify }: Props) {
     <div className="space-y-4 pb-16">
       <PullToRefreshBar distance={pull.distance} refreshing={pull.refreshing} />
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="sticky top-[68px] z-20 -mx-4 flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/95 px-4 py-2 backdrop-blur">
         <button
           type="button"
           onClick={onBack}
@@ -155,7 +155,7 @@ export function EmployeesPage({ actor, onBack, onNotify }: Props) {
       <button
         type="button"
         onClick={() => { setAddOpen(true); setJustCreated(null); }}
-        className="fixed bottom-28 left-4 right-4 z-20 mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl bg-orange-500 px-4 py-3.5 text-base font-extrabold text-white shadow-xl shadow-orange-500/30 transition hover:bg-orange-600 active:scale-[0.99] sm:bottom-24"
+        className="fixed bottom-24 left-4 right-4 z-20 mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl bg-orange-500 px-4 py-3.5 text-base font-extrabold text-white shadow-xl shadow-orange-500/30 transition hover:bg-orange-600 active:scale-[0.99] sm:bottom-24"
       >
         <Plus size={20} /> Ajouter un employé
       </button>

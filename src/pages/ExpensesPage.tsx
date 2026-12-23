@@ -3,13 +3,14 @@ import type { Expense } from '@/types';
 import { fetchExpenses, recordExpense } from '@/lib/supabase';
 import { formatDateTime, formatFCFA } from '@/lib/format';
 import { userMessage } from '@/lib/errors';
-import { Check, Plus, Receipt, X } from 'lucide-react';
+import { Check, Plus, Receipt, X, ChevronLeft } from 'lucide-react';
 
 interface Props {
   supabaseOnline: boolean;
+  onBack: () => void;
 }
 
-export function ExpensesPage({ supabaseOnline }: Props) {
+export function ExpensesPage({ supabaseOnline, onBack }: Props) {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +60,9 @@ export function ExpensesPage({ supabaseOnline }: Props) {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
+        <button type="button" onClick={onBack} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 ring-1 ring-slate-200" aria-label="Retour">
+          <ChevronLeft size={22} />
+        </button>
         <Receipt className="text-orange-600" size={24} />
         <h1 className="text-2xl font-extrabold text-slate-800">Dépenses</h1>
       </div>
