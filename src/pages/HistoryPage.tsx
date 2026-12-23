@@ -389,7 +389,6 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
               {formatDateTime(m.created_at)}
               {note ? ` · ${note}` : ''}
             </p>
-            <p className="truncate text-sm italic text-slate-800">Effectué par {m.created_by ?? 'Inconnu'}</p>
           </div>
           {!stockFilter && (
             <span className={classNames(
@@ -410,6 +409,9 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
             </div>
           )}
         </button>
+        <div className="border-t border-slate-100 px-3 py-2">
+          <p className="truncate text-sm italic text-slate-800">Effectué par {m.created_by ?? 'Inconnu'}</p>
+        </div>
       </li>
     );
   }
@@ -463,7 +465,6 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
             <p className="truncate text-sm font-extrabold text-slate-800">Encaissement crédit ({customerName || 'Client inconnu'})</p>
             <p className="truncate text-sm font-semibold text-slate-700">Vente {payment.sale?.reference ?? 'enregistrée'}</p>
             <p className="text-xs text-slate-500">{formatDateTime(payment.created_at)}</p>
-            <p className="truncate text-sm italic text-slate-800">Effectué par {payment.created_by ?? 'Inconnu'}</p>
             {remaining > 0 && <p className="text-xs font-bold text-red-700">Reste à payer : {fmt(remaining)}</p>}
           </div>
           <div className="shrink-0 text-right">
@@ -471,6 +472,9 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
           </div>
           <ChevronRight className="shrink-0 text-slate-300" size={18} />
         </button>
+        <div className="border-t border-slate-100 px-3 py-2">
+          <p className="truncate text-sm italic text-slate-800">Effectué par {payment.created_by ?? 'Inconnu'}</p>
+        </div>
       </li>
     );
   }
