@@ -113,6 +113,14 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
 
   const [openSale, setOpenSale] = useState<Sale | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [allowCancelSale, setAllowCancelSale] = useState(true);
+  const [genericDetail, setGenericDetail] = useState<{
+    title: string;
+    subtitle: string;
+    date: string;
+    actor: string;
+    note?: string | null;
+  } | null>(null);
   const pendingSaleIds = useMemo(
     () => new Set(pendingOperations.filter((operation) => operation.type === 'sale').map((operation) => operation.id)),
     [pendingOperations],
@@ -241,19 +249,24 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
     return totals;
   }, [products, stockFeed]);
 
-  /** Vue par défaut : mouvements de stock et dépenses, du plus récent au plus ancien. */
+  /** Vue par défaut : ventes normales, mouvements hors ventes et dépenses. */
   const feed = useMemo(() => {
     const items: Array<
+      | { kind: 'sale'; at: string; sale: Sale }
       | { kind: 'stock'; at: string; movement: StockMovement }
       | { kind: 'expense'; at: string; expense: Expense }
     > = [];
-    for (const m of stockMovements) items.push({ kind: 'stock', at: m.created_at, movement: m });
+    for (const sale of allSales) items.push({ kind: 'sale', at: sale.created_at, sale });
+    for (const m of stockMovements) {
+      if (m.reason !== 'sale') items.push({ kind: 'stock', at: m.created_at, movement: m });
+    }
     for (const expense of expenses) items.push({ kind: 'expense', at: expense.created_at, expense });
     return items.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-  }, [stockMovements, expenses]);
+  }, [allSales, stockMovements, expenses]);
 
-  async function openDetail(id: string) {
+  async function openDetail(id: string, allowCancel = true) {
     setDetailOpen(true);
+    setAllowCancelSale(allowCancel);
     const sale = allSales.find((s) => s.id === id) ?? null;
     setOpenSale(sale);
     if (!supabaseOnline || id.startsWith('offline-')) return;
@@ -319,7 +332,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
     );
   }
 
-  function renderMovement(m: StockMovement) {
+  function renderMovement(m: StockMovement, stockFilter = false) {
     const meta = REASON_META[m.reason] ?? REASON_META.adjustment;
     const Icon = meta.icon;
     const positive = m.delta >= 0;
@@ -340,16 +353,38 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
     const note = isProductCreation || movementNote.includes('modification du stock')
       ? null
       : m.note;
+    const openMovement = () => {
+      if (m.sale_id) {
+        void openDetail(m.sale_id, false);
+        return;
+      }
+      setGenericDetail({
+        title,
+        subtitle: m.product?.name ?? 'Produit',
+        date: m.created_at,
+        actor: m.created_by ?? 'Inconnu',
+        note,
+      });
+    };
     return (
       <li key={m.id} className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
         <button
           type="button"
-          onClick={() => m.sale_id ? openDetail(m.sale_id) : undefined}
+          onClick={openMovement}
           className="flex w-full items-center gap-3 p-3 text-left"
         >
-          <span className={classNames('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', meta.color)}>
-            <Icon size={20} />
-          </span>
+          {stockFilter ? (
+            <span className={classNames(
+              'flex min-w-[4.25rem] shrink-0 items-center justify-center rounded-xl px-2 py-2 text-sm font-extrabold',
+              positive ? 'bg-green-50 text-green-700' : 'bg-blue-50 text-blue-700',
+            )}>
+              {positive ? '+' : '−'}{formatQty(Math.abs(m.delta))}
+            </span>
+          ) : (
+            <span className={classNames('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', meta.color)}>
+              <Icon size={20} />
+            </span>
+          )}
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-extrabold text-slate-800">{title}</p>
             <p className="truncate text-sm font-semibold text-slate-700">{m.product?.name ?? 'Produit'}</p>
@@ -360,9 +395,6 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
             <p className="truncate text-sm italic text-slate-800">Effectué par {m.created_by ?? 'Inconnu'}</p>
           </div>
           <div className="shrink-0 text-right">
-            <p className={classNames('text-sm font-extrabold', positive ? 'text-green-700' : 'text-blue-700')}>
-              {positive ? '+' : '−'}{formatQty(Math.abs(m.delta))}
-            </p>
             <p className="mt-1 text-[10px] font-semibold text-slate-500">Stock actuel :</p>
             <p className="mt-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm font-extrabold text-slate-800">
               {fmt(stockAfterById.get(m.id) ?? 0)}
@@ -375,14 +407,26 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
 
   function renderExpense(expense: Expense) {
     return (
-      <li key={expense.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-700"><Receipt size={20} /></span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-extrabold text-slate-800">Dépense · {expense.reason}</p>
-          <p className="text-xs text-slate-500">{formatDateTime(expense.created_at)}</p>
-          <p className="truncate text-sm italic text-slate-800">Effectué par {expense.created_by ?? 'Inconnu'}</p>
-        </div>
-        <p className="shrink-0 text-sm font-extrabold text-red-700">−{fmt(expense.amount)}</p>
+      <li key={expense.id} className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
+        <button
+          type="button"
+          onClick={() => setGenericDetail({
+            title: `Dépense · ${expense.reason}`,
+            subtitle: fmt(expense.amount),
+            date: expense.created_at,
+            actor: expense.created_by ?? 'Inconnu',
+          })}
+          className="flex w-full items-center gap-3 p-3 text-left"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-700"><Receipt size={20} /></span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-extrabold text-slate-800">Dépense · {expense.reason}</p>
+            <p className="text-xs text-slate-500">{formatDateTime(expense.created_at)}</p>
+            <p className="truncate text-sm italic text-slate-800">Effectué par {expense.created_by ?? 'Inconnu'}</p>
+          </div>
+          <p className="shrink-0 text-sm font-extrabold text-red-700">−{fmt(expense.amount)}</p>
+          <ChevronRight className="shrink-0 text-slate-300" size={18} />
+        </button>
       </li>
     );
   }
@@ -390,23 +434,34 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
   function renderStockPayment(payment: SalePayment) {
     const id = `payment:${payment.id}`;
     return (
-      <li key={payment.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-yellow-100 text-yellow-700">
-          <Wallet size={20} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-extrabold text-slate-800">Encaissement de crédit</p>
-          <p className="truncate text-sm font-semibold text-slate-700">Vente {payment.sale?.reference ?? 'enregistrée'}</p>
-          <p className="text-xs text-slate-500">{formatDateTime(payment.created_at)}</p>
-          <p className="truncate text-sm italic text-slate-800">Effectué par {payment.created_by ?? 'Inconnu'}</p>
-        </div>
-        <div className="shrink-0 text-right">
-          <p className="text-sm font-extrabold text-slate-700">0</p>
-          <p className="mt-1 text-[10px] font-semibold text-slate-500">Stock actuel :</p>
-          <p className="mt-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm font-extrabold text-slate-800">
-            {fmt(stockAfterById.get(id) ?? 0)}
-          </p>
-        </div>
+      <li key={payment.id} className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
+        <button
+          type="button"
+          onClick={() => setGenericDetail({
+            title: 'Encaissement de crédit',
+            subtitle: `Vente ${payment.sale?.reference ?? 'enregistrée'} · ${fmt(payment.amount)}`,
+            date: payment.created_at,
+            actor: payment.created_by ?? 'Inconnu',
+            note: payment.note,
+          })}
+          className="flex w-full items-center gap-3 p-3 text-left"
+        >
+          <span className="flex min-w-[4.25rem] shrink-0 items-center justify-center rounded-xl bg-yellow-50 px-2 py-2 text-sm font-extrabold text-yellow-700">
+            0
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-extrabold text-slate-800">Encaissement de crédit</p>
+            <p className="truncate text-sm font-semibold text-slate-700">Vente {payment.sale?.reference ?? 'enregistrée'}</p>
+            <p className="text-xs text-slate-500">{formatDateTime(payment.created_at)}</p>
+            <p className="truncate text-sm italic text-slate-800">Effectué par {payment.created_by ?? 'Inconnu'}</p>
+          </div>
+          <div className="shrink-0 text-right">
+            <p className="mt-1 text-[10px] font-semibold text-slate-500">Stock actuel :</p>
+            <p className="mt-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm font-extrabold text-slate-800">
+              {fmt(stockAfterById.get(id) ?? 0)}
+            </p>
+          </div>
+        </button>
       </li>
     );
   }
@@ -455,6 +510,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
     'dépense', expense.reason, expense.created_by, expense.amount,
   ));
   const filteredFeed = feed.filter((item) => {
+    if (item.kind === 'sale') return matchesSale(item.sale);
     if (item.kind === 'stock') {
       const meta = REASON_META[item.movement.reason] ?? REASON_META.adjustment;
       return matches(meta.label, item.movement.product?.name, item.movement.created_by, item.movement.note, item.movement.delta);
@@ -525,9 +581,11 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
         ) : (
           <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             {filteredFeed.map((item) =>
-              item.kind === 'stock'
-                ? renderMovement(item.movement)
-                : renderExpense(item.expense),
+              item.kind === 'sale'
+                ? renderSale(item.sale)
+                : item.kind === 'stock'
+                  ? renderMovement(item.movement, false)
+                  : renderExpense(item.expense),
             )}
           </ul>
         )
@@ -550,7 +608,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
           <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             {filteredStock.map((entry) =>
               entry.kind === 'movement'
-                ? renderMovement(entry.movement)
+                ? renderMovement(entry.movement, true)
                 : renderStockPayment(entry.payment),
             )}
           </ul>
@@ -569,8 +627,29 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
         onCancel={handleCancel}
         onRecordPayment={handleRecordPayment}
         isGerant={isGerant}
+        allowCancel={allowCancelSale}
         onRefresh={load}
       />
+
+      {genericDetail && (
+        <div className="fixed inset-0 z-50 flex flex-col justify-end sm:items-center sm:justify-center" role="dialog" aria-modal="true">
+          <button type="button" className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setGenericDetail(null)} aria-label="Fermer" />
+          <div className="relative z-10 w-full max-w-md rounded-t-3xl bg-white p-4 shadow-2xl sm:rounded-3xl">
+            <div className="mb-3 flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="min-w-0">
+                <h2 className="break-words text-base font-extrabold text-slate-800">{genericDetail.title}</h2>
+                <p className="mt-1 break-words text-sm font-semibold text-slate-700">{genericDetail.subtitle}</p>
+              </div>
+              <button type="button" onClick={() => setGenericDetail(null)} className="shrink-0 rounded-full p-2 text-slate-400 hover:bg-slate-100" aria-label="Fermer">
+                <X size={20} />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500">{formatDateTime(genericDetail.date)}</p>
+            <p className="mt-2 text-sm italic text-slate-700">Effectué par {genericDetail.actor}</p>
+            {genericDetail.note && <p className="mt-2 break-words rounded-xl bg-slate-50 p-3 text-sm text-slate-700 ring-1 ring-slate-100">{genericDetail.note}</p>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

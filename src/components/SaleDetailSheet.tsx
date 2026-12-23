@@ -11,10 +11,11 @@ interface Props {
   onCancel: (saleId: string, reason: string) => Promise<{ ok: boolean; error?: string }>;
   onRecordPayment: (saleId: string, amount: number, note: string) => Promise<{ ok: boolean; error?: string }>;
   isGerant: boolean;
+  allowCancel?: boolean;
   onRefresh?: () => void;
 }
 
-export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment, isGerant, onRefresh }: Props) {
+export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment, isGerant, allowCancel = true, onRefresh }: Props) {
   const [cancelling, setCancelling] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [showCancel, setShowCancel] = useState(false);
@@ -147,7 +148,7 @@ export function SaleDetailSheet({ open, sale, onClose, onCancel, onRecordPayment
           )}
 
           {/* Cancel (gerant only) */}
-          {isGerant && !isCancelled && (
+          {allowCancel && isGerant && !isCancelled && (
             <div>
               {!showCancel ? (
                 <button type="button" onClick={() => setShowCancel(true)} className="w-full rounded-xl bg-red-50 px-4 py-2.5 text-sm font-bold text-red-700 ring-1 ring-red-200 hover:bg-red-100">
