@@ -67,7 +67,7 @@ export function StockPage({
         })}
       </div>
 
-      <label className="relative block max-w-xl">
+      <label className="relative block w-full">
         <Search className="absolute left-3 top-3 text-slate-400" size={18} />
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher un produit…" inputMode="search" className="w-full rounded-2xl border border-slate-200 bg-white py-3 pl-10 pr-3 text-sm outline-none focus:border-blue-400" />
       </label>

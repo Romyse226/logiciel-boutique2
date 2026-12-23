@@ -186,8 +186,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
   }, [movements]);
 
   type StockFeedEntry =
-    | { kind: 'movement'; at: string; id: string; movement: StockMovement }
-    | { kind: 'payment'; at: string; id: string; payment: SalePayment };
+    | { kind: 'movement'; at: string; id: string; movement: StockMovement };
 
   const stockFeed = useMemo<StockFeedEntry[]>(() => [
     ...stockMovements.map((movement) => ({
@@ -196,13 +195,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
       id: movement.id,
       movement,
     })),
-    ...payments.map((payment) => ({
-      kind: 'payment' as const,
-      at: payment.created_at,
-      id: `payment:${payment.id}`,
-      payment,
-    })),
-  ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()), [payments, stockMovements]);
+  ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()), [stockMovements]);
 
   /** Valeur globale du stock après chaque mouvement, basée sur la même méthode que l'espace boss. */
   const stockAfterById = useMemo(() => {
@@ -254,16 +247,18 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
   const feed = useMemo(() => {
     const items: Array<
       | { kind: 'sale'; at: string; sale: Sale }
+      | { kind: 'payment'; at: string; payment: SalePayment }
       | { kind: 'stock'; at: string; movement: StockMovement }
       | { kind: 'expense'; at: string; expense: Expense }
     > = [];
     for (const sale of allSales) items.push({ kind: 'sale', at: sale.created_at, sale });
+    for (const payment of payments) items.push({ kind: 'payment', at: payment.created_at, payment });
     for (const m of stockMovements) {
       if (m.reason !== 'sale') items.push({ kind: 'stock', at: m.created_at, movement: m });
     }
     for (const expense of expenses) items.push({ kind: 'expense', at: expense.created_at, expense });
     return items.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-  }, [allSales, stockMovements, expenses]);
+  }, [allSales, payments, stockMovements, expenses]);
 
   async function openDetail(id: string, allowCancel = true) {
     setDetailOpen(true);
@@ -333,7 +328,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
     );
   }
 
-  function renderMovement(m: StockMovement, stockFilter = false) {
+  function renderMovement(m: StockMovement, stockFilter = false, latest = false) {
     const meta = REASON_META[m.reason] ?? REASON_META.adjustment;
     const positive = m.delta >= 0;
     const movementNote = (m.note ?? '')
@@ -406,8 +401,10 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
           )}
           {stockFilter && (
             <div className="shrink-0 text-right">
-              <p className="mt-1 text-[10px] font-semibold text-slate-500">Stock actuel :</p>
-              <p className="mt-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm font-extrabold text-slate-800">
+              <p className={classNames('mt-1 text-[10px] text-slate-500', latest ? 'font-extrabold' : 'font-semibold')}>
+                {latest ? 'Stock actuel :' : 'Stock :'}
+              </p>
+              <p className={classNames('mt-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm text-slate-800', latest ? 'font-extrabold' : 'font-semibold')}>
                 {fmt(stockAfterById.get(m.id) ?? 0)}
               </p>
             </div>
@@ -443,9 +440,9 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
     );
   }
 
-  function renderStockPayment(payment: SalePayment) {
-    const id = `payment:${payment.id}`;
+  function renderPayment(payment: SalePayment) {
     const customerName = payment.sale?.customer_name?.trim();
+    const remaining = Number(payment.sale?.balance_due ?? 0);
     return (
       <li key={payment.id} className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
         <button
@@ -459,21 +456,20 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
           })}
           className="flex w-full items-center gap-3 p-3 text-left"
         >
-          <span className="flex min-w-[4.25rem] shrink-0 items-center justify-center rounded-xl bg-yellow-50 px-2 py-2 text-sm font-extrabold text-yellow-700">
-            0
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-yellow-100 text-yellow-700">
+            <Wallet size={20} />
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-extrabold text-slate-800">Encaissement crédit ({customerName || 'Client inconnu'})</p>
             <p className="truncate text-sm font-semibold text-slate-700">Vente {payment.sale?.reference ?? 'enregistrée'}</p>
             <p className="text-xs text-slate-500">{formatDateTime(payment.created_at)}</p>
             <p className="truncate text-sm italic text-slate-800">Effectué par {payment.created_by ?? 'Inconnu'}</p>
+            {remaining > 0 && <p className="text-xs font-bold text-red-700">Reste à payer : {fmt(remaining)}</p>}
           </div>
           <div className="shrink-0 text-right">
-            <p className="mt-1 text-[10px] font-semibold text-slate-500">Stock actuel :</p>
-            <p className="mt-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm font-extrabold text-slate-800">
-              {fmt(stockAfterById.get(id) ?? 0)}
-            </p>
+            <p className="text-sm font-extrabold text-green-700">+{fmt(payment.amount)}</p>
           </div>
+          <ChevronRight className="shrink-0 text-slate-300" size={18} />
         </button>
       </li>
     );
@@ -481,12 +477,12 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
 
   const TABS: Array<{ id: TabId; label: string; icon: typeof FileText; active: string; idle: string }> = [
     {
-      id: 'sales', label: 'Ventes effectuées', icon: FileText,
+      id: 'sales', label: 'Ventes', icon: FileText,
       active: 'bg-green-500 border-green-500 text-white shadow-lg shadow-green-500/30',
       idle: 'bg-green-50 border-green-200 text-green-700 hover:bg-green-100',
     },
     {
-      id: 'stock', label: 'Modification de stock', icon: Wrench,
+      id: 'stock', label: 'Stock', icon: Wrench,
       active: 'bg-violet-500 border-violet-500 text-white shadow-lg shadow-violet-500/30',
       idle: 'bg-violet-50 border-violet-200 text-violet-700 hover:bg-violet-100',
     },
@@ -513,17 +509,22 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
   );
   const filteredSales = allSales.filter(matchesSale);
   const filteredStock = stockFeed.filter((entry) => {
-    if (entry.kind === 'payment') {
-      return matches('encaissement crédit', entry.payment.sale?.reference, entry.payment.created_by, entry.payment.note, entry.payment.amount);
-    }
     const meta = REASON_META[entry.movement.reason] ?? REASON_META.adjustment;
     return matches(meta.label, entry.movement.product?.name, entry.movement.created_by, entry.movement.note, entry.movement.delta);
   });
+  const filteredPayments = payments.filter((payment) => matches(
+    'encaissement crédit', payment.sale?.reference, payment.sale?.customer_name,
+    payment.created_by, payment.note, payment.amount,
+  ));
   const filteredExpenses = expenses.filter((expense) => matches(
     'dépense', expense.reason, expense.created_by, expense.amount,
   ));
   const filteredFeed = feed.filter((item) => {
     if (item.kind === 'sale') return matchesSale(item.sale);
+    if (item.kind === 'payment') return matches(
+      'encaissement crédit', item.payment.sale?.reference, item.payment.sale?.customer_name,
+      item.payment.created_by, item.payment.note, item.payment.amount,
+    );
     if (item.kind === 'stock') {
       const meta = REASON_META[item.movement.reason] ?? REASON_META.adjustment;
       return matches(meta.label, item.movement.product?.name, item.movement.created_by, item.movement.note, item.movement.delta);
@@ -558,7 +559,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
               type="button"
               onClick={() => setTab((current) => (current === t.id ? null : t.id))}
               className={classNames(
-                'flex min-w-0 flex-col items-center gap-1 rounded-2xl border-2 px-1 py-2 text-[10px] font-extrabold leading-tight transition active:scale-95 sm:px-2 sm:py-3 sm:text-xs',
+                'flex min-w-0 flex-col items-center gap-1 rounded-2xl border-2 px-1 py-2 text-[14px] font-extrabold leading-tight transition active:scale-95 sm:px-2 sm:py-3 sm:text-[16px]',
                 active ? classNames(t.active, 'scale-[1.03]') : t.idle,
               )}
             >
@@ -582,7 +583,7 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
 
       {!supabaseOnline && (
         <p className="rounded-2xl bg-yellow-50 p-3 text-sm font-semibold text-yellow-800 ring-1 ring-yellow-200">
-          Mode hors-ligne : affichage de l’historique enregistré sur cet appareil.
+          Pas d'internet. Veuillez vérifier votre connexion.
         </p>
       )}
       {loading && (
@@ -601,9 +602,11 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
             {filteredFeed.map((item) =>
               item.kind === 'sale'
                 ? renderSale(item.sale)
-                : item.kind === 'stock'
-                  ? renderMovement(item.movement, false)
-                  : renderExpense(item.expense),
+                : item.kind === 'payment'
+                  ? renderPayment(item.payment)
+                  : item.kind === 'stock'
+                    ? renderMovement(item.movement, false)
+                    : renderExpense(item.expense),
             )}
           </ul>
         )
@@ -611,10 +614,15 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
 
       {/* Filtre 1 : Ventes effectuées */}
       {!loading && tab === 'sales' && (
-        filteredSales.length === 0 ? (
+        filteredSales.length === 0 && filteredPayments.length === 0 ? (
           <Empty icon={FileText} text="Aucune vente pour le moment." />
         ) : (
-          <ul className="grid grid-cols-1 gap-2">{filteredSales.map((sale) => renderSale(sale))}</ul>
+          <ul className="grid grid-cols-1 gap-2">
+            {[...filteredSales.map((sale) => ({ at: sale.created_at, kind: 'sale' as const, sale })),
+              ...filteredPayments.map((payment) => ({ at: payment.created_at, kind: 'payment' as const, payment }))]
+              .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
+              .map((item) => item.kind === 'sale' ? renderSale(item.sale) : renderPayment(item.payment))}
+          </ul>
         )
       )}
 
@@ -624,10 +632,10 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
           <Empty icon={History} text="Aucune modification de stock enregistrée." />
         ) : (
           <ul className="grid grid-cols-1 gap-2">
-            {filteredStock.map((entry) =>
+            {filteredStock.map((entry, index) =>
               entry.kind === 'movement'
-                ? renderMovement(entry.movement, true)
-                : renderStockPayment(entry.payment),
+                ? renderMovement(entry.movement, true, index === 0)
+                : null,
             )}
           </ul>
         )

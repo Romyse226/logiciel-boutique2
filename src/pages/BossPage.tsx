@@ -8,7 +8,7 @@ import { usePullToRefresh, PullToRefreshBar } from '@/lib/usePullToRefresh';
 import { Skeleton } from '@/components/Skeleton';
 import {
   Crown, Coins, ShoppingCart, Users, Package,
-  ChevronRight, Settings, ChevronLeft,
+  ChevronRight, Settings, ChevronLeft, MoonStar, CalendarClock,
 } from 'lucide-react';
 
 export type HistoryTab = 'sales' | 'stock';
@@ -152,9 +152,14 @@ export function BossPage({
           </div>
         </div>
         <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl bg-white p-4 ring-1 ring-slate-200">
-          <span className="min-w-0">
-            <span className="block text-base font-extrabold text-slate-800">Autoriser les ventes à crédit</span>
-            <span className="mt-1 block text-xs text-slate-500">Pour pouvoir enregistrer et gérer les paiements à crédits des ventes</span>
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-600 text-white">
+              <CalendarClock size={20} />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-base font-extrabold text-slate-800">Autoriser les ventes à crédit</span>
+              <span className="mt-1 block text-xs text-slate-500">Pour pouvoir enregistrer et gérer les paiements à crédits des ventes</span>
+            </span>
           </span>
           <input
             type="checkbox"
@@ -164,9 +169,14 @@ export function BossPage({
           />
         </label>
         <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl bg-white p-4 ring-1 ring-slate-200">
-          <span className="min-w-0">
-            <span className="block text-base font-extrabold text-slate-800">Activer le thème sombre</span>
-            <span className="mt-1 block text-xs text-slate-500">Applique un thème sombre uniquement à cet appareil</span>
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-700 text-white">
+              <MoonStar size={20} />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-base font-extrabold text-slate-800">Activer le thème sombre</span>
+              <span className="mt-1 block text-xs text-slate-500">Applique un thème sombre uniquement à cet appareil</span>
+            </span>
           </span>
           <input
             type="checkbox"

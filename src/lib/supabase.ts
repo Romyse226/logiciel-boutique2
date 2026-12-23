@@ -675,7 +675,7 @@ export async function fetchSalePayments(): Promise<SalePayment[]> {
   for (let offset = 0; ; offset += pageSize) {
     const { data, error } = await supabase
       .from('sale_payments')
-      .select('*, sale:sales!inner(reference,customer_name)')
+      .select('*, sale:sales!inner(reference,customer_name,balance_due,status)')
       .order('created_at', { ascending: false })
       .range(offset, offset + pageSize - 1);
     if (error) throw error;

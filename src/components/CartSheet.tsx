@@ -4,7 +4,7 @@ import { classNames, formatFCFA, formatQty, vibrate, playBeep } from '@/lib/form
 import { colorOf } from '@/lib/colors';
 import { unitLabel } from '@/lib/product';
 import { ProductImage } from './ProductImage';
-import { X, Trash2, ShoppingCart, Check, ChevronLeft, Loader2 } from 'lucide-react';
+import { X, Trash2, ShoppingCart, Check, ChevronLeft, Loader2, UserRound, Phone, StickyNote, Coins } from 'lucide-react';
 
 interface Props {
   open: boolean;
@@ -256,26 +256,31 @@ export function CartSheet({
       {creditDialogOpen && (
         <div className="fixed inset-0 z-[60] flex flex-col justify-end sm:items-center sm:justify-center" role="dialog" aria-modal="true" aria-labelledby="credit-title">
           <button type="button" className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setCreditDialogOpen(false)} aria-label="Fermer" />
-          <div className="relative z-10 w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
+          <div className="relative z-10 w-full max-w-md rounded-t-3xl bg-slate-100 p-5 shadow-2xl sm:rounded-3xl">
             <div className="flex items-center justify-between">
               <h2 id="credit-title" className="text-lg font-extrabold text-slate-800">Informations du client</h2>
               <button type="button" onClick={() => setCreditDialogOpen(false)} className="rounded-full p-2 text-slate-400 hover:bg-slate-100" aria-label="Fermer"><X size={20} /></button>
             </div>
             <label className="mt-4 block">
-              <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Nom du client</span>
-              <input value={customerName} onChange={(event) => setCustomerName(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-orange-400" />
+              <span className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-500 text-white"><UserRound size={16} /></span>
+                Nom du client
+              </span>
+              <input value={customerName} onChange={(event) => setCustomerName(event.target.value)} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-sm text-slate-800 outline-none focus:border-orange-400" />
             </label>
             <label className="mt-3 block">
-              <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Numéro de téléphone</span>
-              <input value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} inputMode="tel" className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-orange-400" />
+              <span className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-500 text-white"><Phone size={16} /></span>
+                Numéro de téléphone
+              </span>
+              <input value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} inputMode="tel" className="w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-sm text-slate-800 outline-none focus:border-orange-400" />
             </label>
             <label className="mt-3 block">
-              <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Note (facultatif)</span>
-              <input value={note} onChange={(event) => setNote(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-orange-400" />
-            </label>
-            <label className="mt-3 block">
-              <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Avance versée (facultatif)</span>
-              <span className="flex items-center rounded-xl border border-slate-200 bg-white">
+              <span className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-500 text-white"><Coins size={16} /></span>
+                Avance versée (facultatif)
+              </span>
+              <span className="flex items-center rounded-xl border border-slate-300 bg-white">
                 <input
                   value={advanceAmount}
                   onChange={(event) => setAdvanceAmount(event.target.value.replace(/\D/g, ''))}
@@ -286,6 +291,13 @@ export function CartSheet({
                 <span className="px-3 text-xs font-bold text-slate-500">F</span>
               </span>
               <span className="mt-1 block text-xs text-slate-500">Reste à payer : {formatFCFA(Math.max(0, finalTotal - (Number(advanceAmount) || 0)))}</span>
+            </label>
+            <label className="mt-3 block">
+              <span className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-500 text-white"><StickyNote size={16} /></span>
+                Note (facultatif)
+              </span>
+              <input value={note} onChange={(event) => setNote(event.target.value)} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-sm text-slate-800 outline-none focus:border-orange-400" />
             </label>
             {creditError && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">{creditError}</p>}
             <button

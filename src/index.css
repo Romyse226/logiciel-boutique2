@@ -74,6 +74,55 @@ html.dark {
 }
 
 html.dark body {
-  background: #0f172a;
-  color: #e2e8f0;
+  background: #111827;
+  color: #e5e7eb;
+}
+
+html.dark header,
+html.dark nav,
+html.dark .bg-white,
+html.dark .bg-slate-50,
+html.dark .bg-slate-100,
+html.dark .bg-slate-50\/95 {
+  background-color: #1f2937 !important;
+  border-color: #374151 !important;
+}
+
+html.dark .bg-slate-100\/95,
+html.dark .bg-white\/95,
+html.dark .bg-white\/90,
+html.dark .bg-white\/80 {
+  background-color: rgba(31, 41, 55, 0.95) !important;
+}
+
+html.dark .text-slate-800,
+html.dark .text-slate-900 {
+  color: #f3f4f6 !important;
+}
+
+html.dark .text-slate-700,
+html.dark .text-slate-600 {
+  color: #d1d5db !important;
+}
+
+html.dark .text-slate-500,
+html.dark .text-slate-400,
+html.dark .text-slate-300 {
+  color: #9ca3af !important;
+}
+
+html.dark .ring-slate-100,
+html.dark .ring-slate-200,
+html.dark .ring-slate-300,
+html.dark .border-slate-100,
+html.dark .border-slate-200,
+html.dark .border-slate-300 {
+  border-color: #374151 !important;
+}
+
+html.dark input,
+html.dark textarea,
+html.dark select {
+  color: #f3f4f6;
+  background-color: #111827;
 }
