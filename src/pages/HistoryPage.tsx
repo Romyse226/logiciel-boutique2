@@ -334,7 +334,6 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
 
   function renderMovement(m: StockMovement, stockFilter = false) {
     const meta = REASON_META[m.reason] ?? REASON_META.adjustment;
-    const Icon = meta.icon;
     const positive = m.delta >= 0;
     const movementNote = (m.note ?? '')
       .normalize('NFD')
@@ -376,13 +375,16 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
           {stockFilter ? (
             <span className={classNames(
               'flex min-w-[4.25rem] shrink-0 items-center justify-center rounded-xl px-2 py-2 text-sm font-extrabold',
-              positive ? 'bg-green-50 text-green-700' : 'bg-blue-50 text-blue-700',
+              positive ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700',
             )}>
               {positive ? '+' : '−'}{formatQty(Math.abs(m.delta))}
             </span>
           ) : (
-            <span className={classNames('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', meta.color)}>
-              <Icon size={20} />
+            <span className={classNames(
+              'flex min-w-[4.25rem] shrink-0 items-center justify-center rounded-xl px-2 py-2 text-sm font-extrabold',
+              positive ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700',
+            )}>
+              {positive ? '+' : '−'}{formatQty(Math.abs(m.delta))}
             </span>
           )}
           <div className="min-w-0 flex-1">
@@ -394,12 +396,14 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
             </p>
             <p className="truncate text-sm italic text-slate-800">Effectué par {m.created_by ?? 'Inconnu'}</p>
           </div>
-          <div className="shrink-0 text-right">
-            <p className="mt-1 text-[10px] font-semibold text-slate-500">Stock actuel :</p>
-            <p className="mt-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm font-extrabold text-slate-800">
-              {fmt(stockAfterById.get(m.id) ?? 0)}
-            </p>
-          </div>
+          {stockFilter && (
+            <div className="shrink-0 text-right">
+              <p className="mt-1 text-[10px] font-semibold text-slate-500">Stock actuel :</p>
+              <p className="mt-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm font-extrabold text-slate-800">
+                {fmt(stockAfterById.get(m.id) ?? 0)}
+              </p>
+            </div>
+          )}
         </button>
       </li>
     );
