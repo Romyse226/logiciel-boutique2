@@ -380,11 +380,10 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
               {positive ? '+' : '−'}{formatQty(Math.abs(m.delta))}
             </span>
           ) : (
-            <span className={classNames(
-              'flex min-w-[4.25rem] shrink-0 items-center justify-center rounded-xl px-2 py-2 text-sm font-extrabold',
-              positive ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700',
-            )}>
-              {positive ? '+' : '−'}{formatQty(Math.abs(m.delta))}
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+              {positive
+                ? <ArrowUpCircle size={20} />
+                : <ArrowDownCircle size={20} />}
             </span>
           )}
           <div className="min-w-0 flex-1">
@@ -396,6 +395,14 @@ export function HistoryPage({ supabaseOnline, isGerant, actor, userName, product
             </p>
             <p className="truncate text-sm italic text-slate-800">Effectué par {m.created_by ?? 'Inconnu'}</p>
           </div>
+          {!stockFilter && (
+            <span className={classNames(
+              'min-w-[3.25rem] shrink-0 rounded-xl px-2 py-1.5 text-center text-sm font-extrabold',
+              positive ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700',
+            )}>
+              {positive ? '+' : '−'}{formatQty(Math.abs(m.delta))}
+            </span>
+          )}
           {stockFilter && (
             <div className="shrink-0 text-right">
               <p className="mt-1 text-[10px] font-semibold text-slate-500">Stock actuel :</p>
